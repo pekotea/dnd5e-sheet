@@ -129,6 +129,19 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
 
   <h2>技能（點圓點切換：未熟練／熟練／專精）</h2>
   <ul id="skills"></ul>
+
+  <h2>備份與搬移</h2>
+  <p class="hint">換裝置時：在舊裝置按「匯出」再「複製」，到新裝置貼進下方欄位，按「匯入」。</p>
+  <textarea id="xfer" rows="4" placeholder="匯出的文字會顯示在這裡；要匯入時，請把文字貼在這裡" aria-label="匯出入文字"></textarea>
+  <div class="row" style="margin-top:6px">
+    <button id="xOne" style="flex:1">匯出此角色</button>
+    <button id="xAll" style="flex:1">匯出全部角色</button>
+  </div>
+  <div class="row" style="margin-top:6px">
+    <button id="xCopy" style="flex:1">複製</button>
+    <button id="xImp" style="flex:1">匯入</button>
+  </div>
+  <p class="hint" id="xmsg" role="status"></p>
   </section>
 
   <section class="panel" id="p-spells" role="tabpanel" hidden>
@@ -411,6 +424,64 @@ function rollExpr(expr, crit) {
   }
   return parts.length ? {total, text: parts.join(" ")} : null;
 }
+/* ---------- export / import (copy & paste text) ---------- */
+const PREFIX = "5ESHEET1:";
+const b64 = s => { let bin = ""; new TextEncoder().encode(s).forEach(x => bin += String.fromCharCode(x)); return btoa(bin); };
+const unb64 = s => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0)));
+const encodeChars = list => PREFIX + b64(JSON.stringify({v: 1, chars: list}));
+function decodeChars(text) {
+  let t = text.trim();
+  if (t.startsWith(PREFIX)) t = unb64(t.slice(PREFIX.length).replace(/\s/g, ""));
+  const o = JSON.parse(t);
+  const list = Array.isArray(o.chars) ? o.chars : [o];
+  if (!list.length) throw new Error("empty");
+  return list;
+}
+const str = v => String(v ?? "");
+const num = (v, d = 0) => Number.isFinite(+v) ? +v : d;
+function clean(raw) {
+  if (!raw || typeof raw !== "object") throw new Error("bad");
+  const c = norm(raw), d = def();
+  const obj = v => v && typeof v === "object" && !Array.isArray(v) ? v : {};
+  const arr = v => Array.isArray(v) ? v : [];
+  ["name", "cls", "sa"].forEach(k => c[k] = str(c[k]));
+  if (!["str","dex","con","int","wis","cha"].includes(c.sa)) c.sa = "";
+  ["level","xp","hp","hpMax","temp","ac","speed"].forEach(k => c[k] = num(c[k], d[k]));
+  c.level = Math.min(20, Math.max(1, c.level));
+  Object.keys(d.ab).forEach(k => c.ab[k] = num(c.ab[k], 10));
+  Object.keys(d.coin).forEach(k => c.coin[k] = Math.max(0, num(c.coin[k])));
+  c.save = obj(c.save); c.skill = obj(c.skill); c.slots = obj(c.slots);
+  Object.keys(c.skill).forEach(k => c.skill[k] = Math.min(2, Math.max(0, num(c.skill[k]))));
+  Object.keys(c.slots).forEach(l => { const s = obj(c.slots[l]); c.slots[l] = {max: Math.min(9, Math.max(0, num(s.max))), used: Math.max(0, num(s.used))}; });
+  c.spells = arr(c.spells).map(s => ({name: str(s?.name), lv: Math.min(9, Math.max(0, num(s?.lv))), prep: !!s?.prep, fx: str(s?.fx)}));
+  c.inv = arr(c.inv).map(i => ({name: str(i?.name), qty: Math.max(0, num(i?.qty)), eq: !!i?.eq}));
+  c.atk = arr(c.atk).map(a => ({name: str(a?.name), bonus: str(a?.bonus), dmg: str(a?.dmg)}));
+  c.feat = arr(c.feat).map(f => ({name: str(f?.name), src: str(f?.src), fx: str(f?.fx)}));
+  return c;
+}
+const xmsg = t => { $("#xmsg").textContent = t; };
+async function copyXfer() {
+  const ta = $("#xfer");
+  if (!ta.value) return xmsg("請先按「匯出」產生文字。");
+  ta.focus(); ta.select();
+  const manual = "無法自動複製，文字已全選，請按 Ctrl+C（手機請長按後選複製）。";
+  try { await navigator.clipboard.writeText(ta.value); xmsg("已複製到剪貼簿。"); }
+  catch { try { xmsg(document.execCommand("copy") ? "已複製到剪貼簿。" : manual); } catch { xmsg(manual); } }
+}
+function importXfer() {
+  const text = $("#xfer").value.trim();
+  if (!text) return xmsg("請先把匯出的文字貼到上方欄位。");
+  let list;
+  try { list = decodeChars(text).map(clean); }
+  catch { return xmsg("這段文字無法辨識，請確認有完整複製（包含最前面的 5ESHEET1:）。"); }
+  persist();
+  let first = null;
+  list.forEach(c => { const id = uid(); DB.chars[id] = c; first ||= id; });
+  DB.cur = first; S = norm(DB.chars[first]);
+  $("#xfer").value = "";
+  fill(); refresh();
+  xmsg(`已匯入 ${list.length} 個角色，已切換到「${S.name || "未命名角色"}」。`);
+}
 function showTab(t) {
   document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
   document.querySelectorAll(".panel").forEach(p => p.hidden = p.id !== "p-" + t);
@@ -470,6 +541,10 @@ document.addEventListener("click", e => {
   }
   else if (d.delatk) { S.atk.splice(+d.delatk, 1); renderAtk(); }
   else if (d.delft) { S.feat.splice(+d.delft, 1); renderFeat(); }
+  else if (b.id === "xOne") { $("#xfer").value = encodeChars([S]); xmsg(`已產生「${S.name || "未命名角色"}」的匯出文字，請按「複製」。`); }
+  else if (b.id === "xAll") { persist(); $("#xfer").value = encodeChars(Object.values(DB.chars)); xmsg(`已產生全部 ${Object.keys(DB.chars).length} 個角色的匯出文字，請按「複製」。`); }
+  else if (b.id === "xCopy") copyXfer();
+  else if (b.id === "xImp") importXfer();
   else if (b.id === "ftAdd") {
     const n = $("#ftName").value.trim(), s = $("#ftSrc").value.trim(), x = $("#ftFx").value.trim();
     if (!n && !x) return;
@@ -558,7 +633,6 @@ try {
 } catch (err) {
   console.warn("Owlbear SDK 載入失敗，角色卡仍可單機使用：", err);
 }
-  
 </script>
 </body>
 </html>
