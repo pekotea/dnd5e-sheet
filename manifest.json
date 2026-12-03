@@ -4,8 +4,8 @@
   "manifest_version": 1,
   "action": {
     "title": "角色卡",
-    "icon": "/icon.svg",
-    "popover": "/",
+    "icon": "https://pekotea.github.io/dnd5e-sheet/icon.svg",
+    "popover": "https://pekotea.github.io/dnd5e-sheet/index.html",
     "height": 640,
     "width": 400
   }
