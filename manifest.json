@@ -1,0 +1,12 @@
+{
+  "name": "5e 角色卡",
+  "version": "1.0.0",
+  "manifest_version": 1,
+  "action": {
+    "title": "角色卡",
+    "icon": "/icon.svg",
+    "popover": "/",
+    "height": 640,
+    "width": 400
+  }
+}

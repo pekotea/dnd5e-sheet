@@ -1,0 +1,563 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>5e 角色卡</title>
+<style>
+:root{--bg:#1b2026;--panel:#242b33;--line:#3a444f;--text:#e6e9ec;--dim:#9aa5b1;--acc:#5fb3a1;--bad:#d0675b;--gold:#d9b25f}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 system-ui,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif}
+main{padding:12px 12px 24px}
+h2{margin:18px 0 6px;font-size:13px;font-weight:600;color:var(--dim)}
+input,button{font:inherit;color:inherit}
+input{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%;min-width:0}
+input[type=number]{text-align:center;-moz-appearance:textfield}
+input:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+button{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 8px;cursor:pointer}
+button:hover{border-color:var(--acc)}
+button:active{background:#2e3862}
+.name{font-size:20px;font-weight:700;padding:8px}
+.row{display:flex;gap:8px;margin-top:8px;align-items:center}
+.row label{display:flex;align-items:center;gap:6px;white-space:nowrap;color:var(--dim);width:110px}
+.stats{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-top:12px}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px;text-align:center}
+.stat span{display:block;font-size:12px;color:var(--dim)}
+.stat input{margin-top:2px;padding:3px;text-align:center;background:transparent;border-color:transparent;font-weight:700;font-size:16px}
+.stat button{width:100%;margin-top:2px;font-weight:700;font-size:16px;padding:3px}
+.hp{display:flex;gap:6px;margin-top:6px}
+.hp .stat{flex:1}
+.mode{display:flex;margin-top:12px}
+.mode button{flex:1;border-radius:0}
+.mode button:first-child{border-radius:6px 0 0 6px}
+.mode button:last-child{border-radius:0 6px 6px 0}
+.mode button[aria-pressed=true]{background:var(--acc);color:#10201c;border-color:var(--acc);font-weight:600}
+.abil{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px;text-align:center}
+.card .nm{color:var(--dim);font-size:12px}
+.card input{margin:4px 0;text-align:center;font-weight:700}
+.card .chk{width:100%;font-size:18px;font-weight:700;padding:4px}
+.card .sv{display:flex;gap:4px;margin-top:6px}
+.card .sv button:last-child{flex:1;font-size:12px}
+.pip{width:28px;padding:4px 0;color:var(--dim)}
+.pip.p1,.pip.p2{color:var(--gold)}
+ul,ol{list-style:none;margin:0;padding:0}
+#skills{display:grid;grid-template-columns:1fr 1fr;gap:4px}
+#skills li{display:flex;gap:4px}
+#skills .roll{flex:1;display:flex;justify-content:space-between;font-size:13px;padding:4px 8px}
+#skills .pip{padding:4px 0}
+#dice{display:flex;flex-wrap:wrap;gap:6px}
+#dice button{flex:1;min-width:48px}
+#log li{padding:6px 8px;border-left:3px solid var(--line);background:var(--panel);margin-bottom:4px;border-radius:0 6px 6px 0;overflow-wrap:anywhere}
+#log li.crit{border-left-color:var(--gold)}
+#log li.fumble{border-left-color:var(--bad)}
+#log .empty{color:var(--dim);border-left-color:transparent;background:none;padding-left:0}
+select{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 8px;color:inherit;font:inherit;min-width:0}
+.chars{margin:0 0 8px}.chars select{flex:1}
+h3{margin:10px 0 4px;font-size:12px;color:var(--dim);font-weight:600}
+.slotrow{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.slotrow span{width:34px;color:var(--dim)}
+.slotrow input{width:52px;flex:none}
+.pips{display:flex;gap:4px;flex-wrap:wrap}
+.list li{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.list .nm{flex:1;overflow-wrap:anywhere}
+.list input[type=number]{width:58px;flex:none}
+.list .empty{color:var(--dim)}
+.add{display:flex;gap:6px;margin-top:6px}
+.add select{width:84px;flex:none}
+.coins{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:8px}
+.coins label{font-size:12px;color:var(--dim);text-align:center}
+#tabs{position:sticky;top:0;z-index:5;display:flex;margin:-12px -12px 12px;padding:8px 12px 0;background:var(--bg);border-bottom:1px solid var(--line)}
+#tabs button{flex:1;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:var(--dim);padding:8px 0;font-weight:600}
+#tabs button[aria-selected=true]{color:var(--text);border-bottom-color:var(--acc)}
+#foot{position:sticky;bottom:0;margin:16px -12px -24px;padding:8px 12px;background:var(--bg);border-top:1px solid var(--line)}
+#foot .mode{margin-top:0}
+#foot #log{max-height:96px;overflow:auto;margin-top:8px}
+.atkh,.atkf{display:grid;grid-template-columns:1fr 64px 1fr;gap:6px}
+.atkh{font-size:12px;color:var(--dim);padding:0 2px 4px}
+.list li.atk{display:block;padding-bottom:6px;border-bottom:1px solid var(--line)}
+.atkb{display:flex;gap:6px;margin-top:4px}
+.atkb button:not(:last-child){flex:1}
+.hint{margin:4px 0 0;font-size:12px;color:var(--dim)}
+textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 8px;color:inherit;font:inherit;resize:vertical}
+.list li.sp{flex-wrap:wrap}
+.list textarea.fx{flex:1 1 100%;margin-top:0;min-height:40px}
+.ftf{display:grid;grid-template-columns:1fr 1fr 32px;gap:6px}
+.ftf button{padding:6px 0}
+.list li.ft{display:block;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+@media (prefers-reduced-motion:no-preference){button{transition:border-color .12s,background .12s}}
+</style>
+</head>
+<body>
+<main>
+  <nav id="tabs" role="tablist" aria-label="頁面">
+    <button role="tab" data-tab="sheet" aria-selected="true">角色</button>
+    <button role="tab" data-tab="spells" aria-selected="false">法術</button>
+    <button role="tab" data-tab="feat" aria-selected="false">能力</button>
+    <button role="tab" data-tab="inv" aria-selected="false">背包</button>
+    <button role="tab" data-tab="dice" aria-selected="false">擲骰</button>
+  </nav>
+
+  <section class="panel" id="p-sheet" role="tabpanel">
+  <div class="row chars">
+    <select id="charSel" aria-label="選擇角色"></select>
+    <button id="charNew">新增</button>
+    <button id="charDel">刪除</button>
+  </div>
+  <input class="name" data-k="name" placeholder="角色名稱" aria-label="角色名稱">
+  <div class="row">
+    <input data-k="cls" placeholder="種族／職業" aria-label="種族與職業">
+    <label style="width:130px">經驗值 <input data-k="xp" type="number" min="0" aria-label="經驗值"></label>
+    <label style="width:96px">等級 <input data-k="level" type="number" min="1" max="20" aria-label="等級"></label>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><span>熟練加值</span><b id="prof" style="font-size:16px"></b></div>
+    <div class="stat"><span>AC</span><input data-k="ac" type="number" aria-label="護甲等級"></div>
+    <div class="stat"><span>先攻</span><button id="init"></button></div>
+    <div class="stat"><span>速度</span><input data-k="speed" type="number" aria-label="速度"></div>
+    <div class="stat"><span>被動察覺</span><b id="pp" style="font-size:16px"></b></div>
+  </div>
+  <div class="hp">
+    <div class="stat"><span>目前 HP</span><input data-k="hp" type="number" aria-label="目前生命值"></div>
+    <div class="stat"><span>最大 HP</span><input data-k="hpMax" type="number" aria-label="最大生命值"></div>
+    <div class="stat"><span>暫時 HP</span><input data-k="temp" type="number" aria-label="暫時生命值"></div>
+  </div>
+
+  <h2>屬性與豁免（點數值擲檢定，點豁免擲豁免）</h2>
+  <section class="abil" id="abil"></section>
+
+  <h2>技能（點圓點切換：未熟練／熟練／專精）</h2>
+  <ul id="skills"></ul>
+  </section>
+
+  <section class="panel" id="p-spells" role="tabpanel" hidden>
+  <div class="row" style="margin-top:0">
+    <label style="width:auto">施法屬性
+      <select data-k="sa" id="sa" aria-label="施法屬性">
+        <option value="">—</option><option value="int">智力</option><option value="wis">感知</option><option value="cha">魅力</option>
+        <option value="str">力量</option><option value="dex">敏捷</option><option value="con">體質</option>
+      </select>
+    </label>
+    <span>DC <b id="dc"></b></span>
+    <button id="satk">攻擊 <b id="satkv"></b></button>
+  </div>
+  <h3>法術位（點圓點使用或回復）</h3>
+  <div id="slots"></div>
+  <button id="rest" style="margin-top:6px;width:100%">長休（回復 HP 與法術位）</button>
+  <div id="spells"></div>
+  <div class="add">
+    <input id="spName" placeholder="法術名稱" aria-label="法術名稱">
+    <select id="spLv" aria-label="法術環階"><option value="0">戲法</option><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select>
+  </div>
+  <textarea id="spFx" rows="2" placeholder="法術效果（選填）" aria-label="法術效果"></textarea>
+  <button id="spAdd" style="width:100%;margin-top:6px">新增法術</button>
+
+  </section>
+
+  <section class="panel" id="p-feat" role="tabpanel" hidden>
+  <h2>能力（名稱／來源／效果）</h2>
+  <ul class="list" id="feat"></ul>
+  <h3>新增能力</h3>
+  <div class="add" style="margin-top:0"><input id="ftName" placeholder="能力名稱" aria-label="能力名稱"><input id="ftSrc" placeholder="能力來源" aria-label="能力來源"></div>
+  <textarea id="ftFx" rows="3" placeholder="能力效果" aria-label="能力效果"></textarea>
+  <button id="ftAdd" style="width:100%;margin-top:6px">新增能力</button>
+  </section>
+
+  <section class="panel" id="p-inv" role="tabpanel" hidden>
+  <div class="coins" id="coins"></div>
+  <ul class="list" id="inv"></ul>
+  <div class="add"><input id="itName" placeholder="物品名稱" aria-label="物品名稱"><button id="itAdd">新增</button></div>
+
+  </section>
+
+  <section class="panel" id="p-dice" role="tabpanel" hidden>
+  <h2>攻擊</h2>
+  <div class="atkh"><span>攻擊</span><span>加值</span><span>傷害</span></div>
+  <ul class="list" id="atk"></ul>
+  <div class="atkf" style="margin-top:6px"><input id="atkN" placeholder="長劍" aria-label="攻擊名稱"><input id="atkB" placeholder="+5" aria-label="命中加值"><input id="atkD" placeholder="1d8+3" aria-label="傷害"></div>
+  <button id="atkAdd" style="width:100%;margin-top:6px">新增攻擊</button>
+
+  <h2>自由擲骰</h2>
+  <div id="dice"></div>
+
+  </section>
+
+  <footer id="foot">
+    <div class="mode" role="group" aria-label="擲骰模式">
+      <button data-mode="normal">一般</button>
+      <button data-mode="adv">優勢</button>
+      <button data-mode="dis">劣勢</button>
+    </div>
+    <ol id="log" aria-live="polite" aria-label="擲骰紀錄"></ol>
+  </footer>
+</main>
+
+<script type="module">
+const ABIL = [["str","力量"],["dex","敏捷"],["con","體質"],["int","智力"],["wis","感知"],["cha","魅力"]];
+const SKILLS = [
+  ["acrobatics","特技","dex"],["animal","馴養動物","wis"],["arcana","奧秘","int"],["athletics","運動","str"],
+  ["deception","欺瞞","cha"],["history","歷史","int"],["insight","洞察","wis"],["intimidation","威嚇","cha"],
+  ["investigation","調查","int"],["medicine","醫藥","wis"],["nature","自然","int"],["perception","察覺","wis"],
+  ["performance","表演","cha"],["persuasion","說服","cha"],["religion","宗教","int"],["sleight","巧手","dex"],
+  ["stealth","隱匿","dex"],["survival","求生","wis"]
+];
+const KEY = "dnd5e-sheet:v1";
+const CHANNEL = "dnd5e-sheet/roll";
+const NUM = new Set(["level","xp","hp","hpMax","temp","ac","speed"]);
+const PIP = ["○","●","◉"];
+const PIP_LABEL = ["未熟練","熟練","專精"];
+
+const KEY2 = "dnd5e-sheet:v2";
+const def = () => ({name:"",cls:"",level:1,ab:{str:10,dex:10,con:10,int:10,wis:10,cha:10},save:{},skill:{},hp:10,hpMax:10,temp:0,ac:10,speed:30,xp:0,atk:[],feat:[],sa:"",slots:{},spells:[],inv:[],coin:{cp:0,sp:0,ep:0,gp:0,pp:0}});
+const norm = c => { const d = def(); return {...d, ...c, ab:{...d.ab, ...c.ab}, coin:{...d.coin, ...c.coin}}; };
+const uid = () => "c" + Math.random().toString(36).slice(2, 8);
+let DB = null;
+try { DB = JSON.parse(localStorage.getItem(KEY2)); } catch {}
+if (!DB || !DB.chars || !Object.keys(DB.chars).length) {
+  let old = {};
+  try { old = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch {}
+  const id = uid();
+  DB = { cur: id, chars: { [id]: norm(old) } };
+}
+if (!DB.chars[DB.cur]) DB.cur = Object.keys(DB.chars)[0];
+let S = norm(DB.chars[DB.cur]);
+const persist = () => { DB.chars[DB.cur] = S; try { localStorage.setItem(KEY2, JSON.stringify(DB)); } catch {} };
+
+const $ = s => document.querySelector(s);
+const mod = n => Math.floor((n - 10) / 2);
+const fmt = n => n >= 0 ? `+${n}` : `${n}`;
+const prof = () => Math.ceil(Math.min(20, Math.max(1, S.level || 1)) / 4) + 1;
+const saveBonus = k => mod(S.ab[k]) + (S.save[k] ? prof() : 0);
+const skillBonus = (id, ab) => mod(S.ab[ab]) + (S.skill[id] || 0) * prof();
+
+let mode = "normal";
+let obr = null, playerName = "";
+
+/* ---------- build static UI ---------- */
+$("#abil").innerHTML = ABIL.map(([k, n]) => `
+  <div class="card">
+    <div class="nm">${n}</div>
+    <input data-ab="${k}" type="number" min="1" max="30" aria-label="${n}數值">
+    <button class="chk" data-check="${k}" aria-label="${n}檢定"></button>
+    <div class="sv">
+      <button class="pip" data-savepip="${k}" aria-label="${n}豁免熟練"></button>
+      <button data-save="${k}"></button>
+    </div>
+  </div>`).join("");
+
+$("#skills").innerHTML = SKILLS.map(([id, n, ab]) => `
+  <li>
+    <button class="pip" data-pip="${id}" aria-label="${n}熟練程度"></button>
+    <button class="roll" data-skill="${id}"><span>${n}</span><b></b></button>
+  </li>`).join("");
+
+$("#dice").innerHTML = [4,6,8,10,12,20,100].map(n => `<button data-die="${n}">d${n}</button>`).join("");
+
+/* ---------- fill values & refresh derived numbers ---------- */
+function fill() {
+  document.querySelectorAll("[data-k]").forEach(el => el.value = S[el.dataset.k]);
+  document.querySelectorAll("[data-ab]").forEach(el => el.value = S.ab[el.dataset.ab]);
+  renderLists();
+}
+
+function refresh() {
+  $("#prof").textContent = fmt(prof());
+  updSpell();
+  const dex = mod(S.ab.dex);
+  $("#init").textContent = fmt(dex);
+  const per = SKILLS.find(s => s[0] === "perception");
+  $("#pp").textContent = 10 + skillBonus(per[0], per[2]);
+  ABIL.forEach(([k]) => {
+    $(`[data-check="${k}"]`).textContent = fmt(mod(S.ab[k]));
+    $(`[data-save="${k}"]`).textContent = `豁免 ${fmt(saveBonus(k))}`;
+    const p = $(`[data-savepip="${k}"]`);
+    p.textContent = S.save[k] ? "●" : "○";
+    p.classList.toggle("p1", !!S.save[k]);
+  });
+  SKILLS.forEach(([id, , ab]) => {
+    const lv = S.skill[id] || 0;
+    const p = $(`[data-pip="${id}"]`);
+    p.textContent = PIP[lv];
+    p.title = PIP_LABEL[lv];
+    p.className = `pip p${lv}`;
+    $(`[data-skill="${id}"] b`).textContent = fmt(skillBonus(id, ab));
+  });
+  document.querySelectorAll(".mode button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === mode)));
+}
+
+/* ---------- rolling & log ---------- */
+const rnd = n => 1 + Math.floor(Math.random() * n);
+const who = () => S.name || playerName || "玩家";
+
+function addLog(e) {
+  const ol = $("#log");
+  ol.querySelector(".empty")?.remove();
+  const li = document.createElement("li");
+  if (e.crit) li.className = e.crit;
+  const b = document.createElement("b");
+  b.textContent = e.who + " ";
+  li.append(b, e.text);
+  ol.prepend(li);
+  while (ol.children.length > 30) ol.lastChild.remove();
+}
+
+function emit(e) {
+  addLog(e);
+  if (obr) obr.broadcast.sendMessage(CHANNEL, e).catch(() => {});
+}
+
+function rollD20(label, bonus) {
+  const rs = [rnd(20)];
+  if (mode !== "normal") rs.push(rnd(20));
+  const r = mode === "adv" ? Math.max(...rs) : mode === "dis" ? Math.min(...rs) : rs[0];
+  const tag = mode === "adv" ? "（優勢）" : mode === "dis" ? "（劣勢）" : "";
+  const dice = rs.length > 1 ? `[${rs.join(", ")}] → ${r}` : `${r}`;
+  emit({
+    who: who(),
+    text: `${label}${tag}：d20 ${dice} ${fmt(bonus)} = ${r + bonus}`,
+    crit: r === 20 ? "crit" : r === 1 ? "fumble" : ""
+  });
+}
+
+/* ---------- events ---------- */
+document.addEventListener("input", e => {
+  const t = e.target;
+  if (t.dataset.k) {
+    S[t.dataset.k] = NUM.has(t.dataset.k) ? (parseInt(t.value, 10) || 0) : t.value;
+  } else if (t.dataset.ab) {
+    S.ab[t.dataset.ab] = parseInt(t.value, 10) || 10;
+  } else return;
+  persist(); refresh();
+});
+
+document.addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const d = b.dataset;
+  if (d.mode) { mode = d.mode; }
+  else if (d.check) { rollD20(ABIL.find(a => a[0] === d.check)[1] + "檢定", mod(S.ab[d.check])); }
+  else if (d.save) { rollD20(ABIL.find(a => a[0] === d.save)[1] + "豁免", saveBonus(d.save)); }
+  else if (d.savepip) { S.save[d.savepip] = !S.save[d.savepip]; persist(); }
+  else if (d.pip) { S.skill[d.pip] = ((S.skill[d.pip] || 0) + 1) % 3; persist(); }
+  else if (d.skill) { const s = SKILLS.find(x => x[0] === d.skill); rollD20(s[1], skillBonus(s[0], s[2])); }
+  else if (b.id === "init") { rollD20("先攻", mod(S.ab.dex)); }
+  else if (d.die) { const n = +d.die; emit({ who: who(), text: `d${n}：${rnd(n)}`, crit: "" }); }
+  refresh();
+});
+
+/* ---------- characters, spell slots, spells, inventory ---------- */
+const COINS = [["cp","銅"],["sp","銀"],["ep","銀金"],["gp","金"],["pp","白金"]];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const slot = l => (S.slots[l] ||= {max:0, used:0});
+
+function updSpell() {
+  const a = S.sa, m = a ? mod(S.ab[a]) + prof() : 0;
+  $("#dc").textContent = a ? 8 + m : "—";
+  $("#satkv").textContent = a ? fmt(m) : "—";
+}
+function renderChars() {
+  DB.chars[DB.cur] = S;
+  $("#charSel").innerHTML = Object.entries(DB.chars).map(([id, c]) =>
+    `<option value="${id}"${id === DB.cur ? " selected" : ""}>${esc(c.name || "未命名角色")}${c.cls ? "（" + esc(c.cls) + "）" : ""}</option>`).join("");
+}
+function renderPips(l) {
+  const s = slot(l), el = $(`#pips${l}`);
+  s.used = Math.min(s.used, s.max);
+  if (!el) return;
+  const avail = s.max - s.used;
+  el.innerHTML = Array.from({length: s.max}, (_, i) =>
+    `<button class="pip ${i < avail ? "p1" : "p0"}" data-slot="${l}" data-i="${i}" aria-label="${l}環法術位">${i < avail ? "●" : "○"}</button>`).join("");
+}
+function renderSlots() {
+  $("#slots").innerHTML = [1,2,3,4,5,6,7,8,9].map(l =>
+    `<div class="slotrow"><span>${l} 環</span><input type="number" min="0" max="9" data-slotmax="${l}" value="${slot(l).max}" aria-label="${l}環法術位上限"><div class="pips" id="pips${l}"></div></div>`).join("");
+  for (let l = 1; l <= 9; l++) renderPips(l);
+}
+function renderSpells() {
+  const out = [];
+  for (let l = 0; l <= 9; l++) {
+    const list = S.spells.map((s, i) => ({...s, i})).filter(s => s.lv === l);
+    if (!list.length) continue;
+    out.push(`<h3>${l ? l + " 環" : "戲法"}</h3><ul class="list">` + list.map(s =>
+      `<li class="sp"><button class="pip p${s.prep ? 1 : 0}" data-prep="${s.i}" title="已準備" aria-label="已準備">${s.prep ? "●" : "○"}</button><span class="nm">${esc(s.name)}</span><button data-cast="${s.i}">施放</button><button data-delspell="${s.i}" aria-label="刪除法術">×</button><textarea class="fx" data-spfx="${s.i}" rows="2" placeholder="法術效果" aria-label="法術效果">${esc(s.fx || "")}</textarea></li>`).join("") + "</ul>");
+  }
+  $("#spells").innerHTML = out.join("") || '<ul class="list"><li class="empty">還沒有法術。</li></ul>';
+}
+function renderInv() {
+  $("#inv").innerHTML = S.inv.map((it, i) =>
+    `<li><button class="pip p${it.eq ? 1 : 0}" data-eq="${i}" title="已裝備" aria-label="已裝備">${it.eq ? "●" : "○"}</button><span class="nm">${esc(it.name)}</span><input type="number" min="0" data-qty="${i}" value="${it.qty}" aria-label="數量"><button data-delitem="${i}" aria-label="刪除物品">×</button></li>`).join("")
+    || '<li class="empty">背包是空的。</li>';
+  $("#coins").innerHTML = COINS.map(([k, n]) =>
+    `<label>${n}<input type="number" min="0" data-coin="${k}" value="${S.coin[k] || 0}" aria-label="${n}幣"></label>`).join("");
+}
+function renderAtk() {
+  $("#atk").innerHTML = S.atk.map((a, i) =>
+    `<li class="atk"><div class="atkf"><input data-af="name" data-ai="${i}" value="${esc(a.name)}" placeholder="攻擊" aria-label="攻擊名稱"><input data-af="bonus" data-ai="${i}" value="${esc(a.bonus)}" placeholder="+5" aria-label="命中加值"><input data-af="dmg" data-ai="${i}" value="${esc(a.dmg)}" placeholder="1d8+3" aria-label="傷害"></div><div class="atkb"><button data-hit="${i}">命中</button><button data-dmg="${i}">傷害</button><button data-crit="${i}">暴擊</button><button data-delatk="${i}" aria-label="刪除攻擊">×</button></div></li>`).join("")
+    || '<li class="empty">還沒有攻擊。</li>';
+}
+// 解析 "1d8+3"、"2d6+1d4+5" 這類算式；暴擊時骰子數量加倍、固定加值不變
+function rollExpr(expr, crit) {
+  const re = /([+-]?)\s*(?:(\d*)d(\d+)|(\d+))/gi;
+  let m, total = 0; const parts = [];
+  while ((m = re.exec(expr || ""))) {
+    const sg = m[1] === "-" ? -1 : 1, pre = sg < 0 ? "-" : (parts.length ? "+" : "");
+    if (m[3]) {
+      const n = Math.min(100, +m[2] || 1) * (crit ? 2 : 1), f = Math.min(1000, +m[3]);
+      const rs = Array.from({length: n}, () => rnd(f));
+      total += sg * rs.reduce((a, b) => a + b, 0);
+      parts.push(`${pre}${n}d${f}[${rs.join(",")}]`);
+    } else { total += sg * +m[4]; parts.push(`${pre}${m[4]}`); }
+  }
+  return parts.length ? {total, text: parts.join(" ")} : null;
+}
+function showTab(t) {
+  document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
+  document.querySelectorAll(".panel").forEach(p => p.hidden = p.id !== "p-" + t);
+  window.scrollTo(0, 0);
+}
+function renderFeat() {
+  $("#feat").innerHTML = S.feat.map((f, i) =>
+    `<li class="ft"><div class="ftf"><input data-ff="name" data-fi="${i}" value="${esc(f.name)}" placeholder="能力名稱" aria-label="能力名稱"><input data-ff="src" data-fi="${i}" value="${esc(f.src)}" placeholder="能力來源" aria-label="能力來源"><button data-delft="${i}" aria-label="刪除能力">×</button></div><textarea data-ff="fx" data-fi="${i}" rows="3" placeholder="能力效果" aria-label="能力效果">${esc(f.fx)}</textarea></li>`).join("")
+    || '<li class="empty">還沒有能力。</li>';
+}
+function renderLists() { renderChars(); renderSlots(); renderSpells(); renderInv(); renderAtk(); renderFeat(); }
+
+document.addEventListener("input", e => {
+  const t = e.target, d = t.dataset;
+  if (d.slotmax) { const s = slot(d.slotmax); s.max = Math.min(9, Math.max(0, parseInt(t.value, 10) || 0)); renderPips(d.slotmax); }
+  else if (d.qty) S.inv[+d.qty].qty = Math.max(0, parseInt(t.value, 10) || 0);
+  else if (d.coin) S.coin[d.coin] = Math.max(0, parseInt(t.value, 10) || 0);
+  else if (d.af) S.atk[+d.ai][d.af] = t.value;
+  else if (d.spfx) S.spells[+d.spfx].fx = t.value;
+  else if (d.ff) S.feat[+d.fi][d.ff] = t.value;
+  else if (d.k === "name" || d.k === "cls") { renderChars(); return; }
+  else return;
+  persist();
+});
+
+document.addEventListener("change", e => {
+  if (e.target.id !== "charSel") return;
+  persist(); DB.cur = e.target.value; S = norm(DB.chars[DB.cur]); fill(); refresh(); persist();
+});
+
+document.addEventListener("keydown", e => {
+  if (e.key !== "Enter") return;
+  if (e.target.id === "spName") $("#spAdd").click();
+  if (e.target.id === "itName") $("#itAdd").click();
+  if (["atkN", "atkB", "atkD"].includes(e.target.id)) $("#atkAdd").click();
+  if (["ftName", "ftSrc"].includes(e.target.id)) $("#ftAdd").click();
+});
+
+let delArm = 0;
+document.addEventListener("click", e => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  const d = b.dataset;
+  if (d.slot) {
+    const s = slot(d.slot);
+    if (+d.i < s.max - s.used) s.used++; else s.used = Math.max(0, s.used - 1);
+    renderPips(d.slot);
+  } else if (d.tab) { showTab(d.tab); return; }
+  else if (d.hit) {
+    const a = S.atk[+d.hit];
+    rollD20(`${a.name || "攻擊"} 命中`, parseInt(String(a.bonus).replace(/\s/g, ""), 10) || 0);
+  }
+  else if (d.dmg || d.crit) {
+    const c = !!d.crit, a = S.atk[+(c ? d.crit : d.dmg)], r = rollExpr(a.dmg, c);
+    if (!r) addLog({who: who(), text: `${a.name || "攻擊"} 的傷害格式看不懂，請填像 1d8+3`, crit: "fumble"});
+    else emit({who: who(), text: `${a.name || "攻擊"} ${c ? "暴擊傷害" : "傷害"}：${r.text} = ${r.total}`, crit: c ? "crit" : ""});
+  }
+  else if (d.delatk) { S.atk.splice(+d.delatk, 1); renderAtk(); }
+  else if (d.delft) { S.feat.splice(+d.delft, 1); renderFeat(); }
+  else if (b.id === "ftAdd") {
+    const n = $("#ftName").value.trim(), s = $("#ftSrc").value.trim(), x = $("#ftFx").value.trim();
+    if (!n && !x) return;
+    S.feat.push({name: n, src: s, fx: x});
+    ["#ftName", "#ftSrc", "#ftFx"].forEach(q => $(q).value = "");
+    renderFeat();
+  }
+  else if (b.id === "atkAdd") {
+    const n = $("#atkN").value.trim(), bo = $("#atkB").value.trim(), dm = $("#atkD").value.trim();
+    if (!n && !bo && !dm) return;
+    S.atk.push({name: n, bonus: bo, dmg: dm});
+    ["#atkN", "#atkB", "#atkD"].forEach(q => $(q).value = "");
+    renderAtk();
+  }
+  else if (d.prep) { const sp = S.spells[+d.prep]; sp.prep = !sp.prep; renderSpells(); }
+  else if (d.delspell) { S.spells.splice(+d.delspell, 1); renderSpells(); }
+  else if (d.cast) {
+    const sp = S.spells[+d.cast];
+    if (sp.lv === 0) emit({who: who(), text: `施放戲法 ${sp.name}`, crit: ""});
+    else {
+      const s = slot(sp.lv);
+      if (s.max - s.used <= 0) addLog({who: who(), text: `想施放 ${sp.name}，但沒有 ${sp.lv} 環法術位了`, crit: "fumble"});
+      else { s.used++; renderPips(sp.lv); emit({who: who(), text: `施放 ${sp.name}（${sp.lv} 環，剩 ${s.max - s.used} 個）`, crit: ""}); }
+    }
+  }
+  else if (d.eq) { const it = S.inv[+d.eq]; it.eq = !it.eq; renderInv(); }
+  else if (d.delitem) { S.inv.splice(+d.delitem, 1); renderInv(); }
+  else if (b.id === "spAdd") {
+    const n = $("#spName").value.trim();
+    if (!n) return;
+    S.spells.push({name: n, lv: +$("#spLv").value, prep: false, fx: $("#spFx").value.trim()});
+    $("#spName").value = ""; $("#spFx").value = ""; renderSpells();
+  }
+  else if (b.id === "itAdd") {
+    const n = $("#itName").value.trim();
+    if (!n) return;
+    S.inv.push({name: n, qty: 1, eq: false});
+    $("#itName").value = ""; renderInv();
+  }
+  else if (b.id === "satk") { if (!S.sa) return; rollD20("法術攻擊", mod(S.ab[S.sa]) + prof()); }
+  else if (b.id === "rest") {
+    Object.values(S.slots).forEach(s => s.used = 0);
+    S.hp = S.hpMax; S.temp = 0;
+    fill(); refresh();
+    emit({who: who(), text: "完成長休：HP 與法術位已回復", crit: ""});
+  }
+  else if (b.id === "charNew") {
+    persist();
+    const id = uid(); DB.chars[id] = def(); DB.cur = id; S = norm(DB.chars[id]);
+    fill(); refresh();
+  }
+  else if (b.id === "charDel") {
+    if (!delArm) {
+      b.textContent = "確定刪除？";
+      delArm = setTimeout(() => { b.textContent = "刪除"; delArm = 0; }, 3000);
+      return;
+    }
+    clearTimeout(delArm); delArm = 0; b.textContent = "刪除";
+    if (Object.keys(DB.chars).length <= 1) S = norm(def());
+    else { delete DB.chars[DB.cur]; DB.cur = Object.keys(DB.chars)[0]; S = norm(DB.chars[DB.cur]); }
+    fill(); refresh();
+  }
+  else return;
+  persist();
+});
+
+$("#log").innerHTML = '<li class="empty">還沒有擲骰。</li>';
+fill();
+refresh();
+
+/* ---------- Owlbear Rodeo connection (optional; sheet works without it) ---------- */
+try {
+  const mod2 = await import("https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm");
+  const OBR = mod2.default;
+  if (OBR.isAvailable) {
+    OBR.onReady(async () => {
+      obr = OBR;
+      try { playerName = await OBR.player.getName(); } catch {}
+      OBR.broadcast.onMessage(CHANNEL, ev => {
+        const d = ev.data || {};
+        addLog(d);
+        OBR.notification.show(`${d.who} ${d.text}`).catch(() => {});
+      });
+    });
+  }
+} catch (err) {
+  console.warn("Owlbear SDK 載入失敗，角色卡仍可單機使用：", err);
+}
+</script>
+</body>
+</html>
