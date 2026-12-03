@@ -85,6 +85,19 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
 .ftf{display:grid;grid-template-columns:1fr 1fr 32px;gap:6px}
 .ftf button{padding:6px 0}
 .list li.ft{display:block;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button[aria-pressed=true]{background:var(--acc);color:#10201c;border-color:var(--acc);font-weight:600}
+.wallet{margin:0;color:var(--dim)}
+.shopi{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:6px}
+.sh1{display:flex;gap:8px;align-items:baseline;justify-content:space-between}
+.sh1 small{color:var(--dim);margin-left:6px}
+.price{color:var(--gold);font-weight:700;white-space:nowrap}
+.sh2{margin-top:2px}
+.sh3{margin-top:2px;color:var(--dim);font-size:12px;overflow-wrap:anywhere}
+.sh4{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;align-items:center}
+.sh4 input{width:56px;flex:none;text-align:center}
+.sh4 button{flex:1}
+.nm small{display:block;color:var(--dim);font-size:12px}
 @media (prefers-reduced-motion:no-preference){button{transition:border-color .12s,background .12s}}
 </style>
 </head>
@@ -95,6 +108,7 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
     <button role="tab" data-tab="spells" aria-selected="false">法術</button>
     <button role="tab" data-tab="feat" aria-selected="false">能力</button>
     <button role="tab" data-tab="inv" aria-selected="false">背包</button>
+    <button role="tab" data-tab="shop" aria-selected="false">商店</button>
     <button role="tab" data-tab="dice" aria-selected="false">擲骰</button>
   </nav>
 
@@ -107,8 +121,10 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
   <input class="name" data-k="name" placeholder="角色名稱" aria-label="角色名稱">
   <div class="row">
     <input data-k="cls" placeholder="種族／職業" aria-label="種族與職業">
-    <label style="width:130px">經驗值 <input data-k="xp" type="number" min="0" aria-label="經驗值"></label>
-    <label style="width:96px">等級 <input data-k="level" type="number" min="1" max="20" aria-label="等級"></label>
+  </div>
+  <div class="row">
+    <label style="flex:1">經驗值 <input data-k="xp" type="number" min="0" aria-label="經驗值"></label>
+    <label style="width:110px">等級 <input data-k="level" type="number" min="1" max="20" aria-label="等級"></label>
   </div>
 
   <div class="stats">
@@ -182,6 +198,14 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
   <ul class="list" id="inv"></ul>
   <div class="add"><input id="itName" placeholder="物品名稱" aria-label="物品名稱"><button id="itAdd">新增</button></div>
 
+  </section>
+
+  <section class="panel" id="p-shop" role="tabpanel" hidden>
+  <p class="wallet" id="wallet"></p>
+  <p class="hint" id="shopMsg" role="status"></p>
+  <input id="shopQ" placeholder="搜尋商品（中文或英文）" aria-label="搜尋商品" style="margin-top:8px">
+  <div class="chips" id="shopCats"></div>
+  <div id="shopList"></div>
   </section>
 
   <section class="panel" id="p-dice" role="tabpanel" hidden>
@@ -399,7 +423,7 @@ function renderSpells() {
 }
 function renderInv() {
   $("#inv").innerHTML = S.inv.map((it, i) =>
-    `<li><button class="pip p${it.eq ? 1 : 0}" data-eq="${i}" title="已裝備" aria-label="已裝備">${it.eq ? "●" : "○"}</button><span class="nm">${esc(it.name)}</span><input type="number" min="0" data-qty="${i}" value="${it.qty}" aria-label="數量"><button data-delitem="${i}" aria-label="刪除物品">×</button></li>`).join("")
+    `<li><button class="pip p${it.eq ? 1 : 0}" data-eq="${i}" title="已裝備" aria-label="已裝備">${it.eq ? "●" : "○"}</button><span class="nm">${esc(it.name)}${it.note ? `<small>${esc(it.note)}</small>` : ""}</span><input type="number" min="0" data-qty="${i}" value="${it.qty}" aria-label="數量"><button data-delitem="${i}" aria-label="刪除物品">×</button></li>`).join("")
     || '<li class="empty">背包是空的。</li>';
   $("#coins").innerHTML = COINS.map(([k, n]) =>
     `<label>${n}<input type="number" min="0" data-coin="${k}" value="${S.coin[k] || 0}" aria-label="${n}幣"></label>`).join("");
@@ -424,6 +448,65 @@ function rollExpr(expr, crit) {
   }
   return parts.length ? {total, text: parts.join(" ")} : null;
 }
+/* ---------- shop ---------- */
+const SHOP = [{"cat":"護甲","groups":[{"name":"輕甲","items":[["綿甲","Padded Armor","5gp","AC 11 + 敏捷調整","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"],["皮甲","Leather Armor","10gp","AC 11 + 敏捷調整",""],["鑲釘皮甲","Studded Leather Armor","45gp","AC 12 + 敏捷調整",""]]},{"name":"中甲","items":[["生皮甲","Hide Armor","10gp","AC 12 + 敏捷調整（最高2）",""],["鱗甲","Scale Mail","50gp","AC 14 + 敏捷調整（最高2）","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"],["鍊甲衫","Chain Shirt","50gp","AC 13 + 敏捷調整（最高2）",""],["釘刺甲","Spiked Armor","75gp","AC 14 + 敏捷調整（最高2）","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"],["護胸甲","Breastplate","400gp","AC 14 + 敏捷調整（最高2）",""],["半身板甲","Half Plate Armor","750gp","AC 15 + 敏捷調整（最高2）","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"]]},{"name":"重甲","items":[["環甲","Ring Mail","30gp","AC 14","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"],["鎖子甲","Chain Mail","75gp","AC 16","穿戴者在敏捷（隱匿）鑑定上具有劣勢。如果穿戴者的力量屬性不到 13，他們的移動速度減少10尺。"],["條板甲","Splint Armor","200gp","AC 17","穿戴者在敏捷（隱匿）鑑定上具有劣勢。如果穿戴者的力量屬性不到 15，他們的移動速度減少10尺。"],["全身板甲","Plate Armor","1500gp","AC 18","穿戴者在敏捷（隱匿）鑑定上具有劣勢。如果穿戴者的力量屬性不到 15，他們的移動速度減少10尺。"],["盾牌","Shield","10gp","AC +2","你同時只能受益於一面盾牌的效果。"]]}]},{"cat":"武器","groups":[{"name":"簡易武器","items":[["輕弩","Light Crossbow","25gp","1d8 穿刺","裝填、彈藥 (80/320 ft.)、雙手"],["短弓","Shortbow","25gp","1d6 穿刺","彈藥 (80/320 ft.)、雙手"],["飛鏢","Dart","5cp","1d4 穿刺","投擲 (20/60 ft.)、靈巧"],["投石索","Sling","1sp","1d4 鈍擊","彈藥 (30/120 ft.)"],["鐮刀","Sickle","1gp","1d4 揮砍","輕型"],["標槍","Javelin","5sp","1d6 穿刺","投擲 (30/120 ft.)"],["輕錘","Light Hammer","2gp","1d4 鈍擊","投擲 (20/60 ft.)、輕型"],["硬頭錘","Mace","5gp","1d6 鈍擊",""],["棍棒","Club","1sp","1d4 鈍擊","輕型"],["長棍","Quarterstaff","2sp","1d6 鈍擊","可雙手 (1d8)"],["矛","Spear","1gp","1d6 穿刺","可雙手 (1d8)、投擲 (20/60 ft.)"],["巨棍","Greatclub","2sp","1d8 鈍擊","雙手"],["手斧","Handaxe","5gp","1d6 揮砍","投擲 (20/60 ft.)、輕型"],["匕首","Dagger","25gp","1d4 穿刺","投擲 (20/60 ft.)、輕型、靈巧"]]},{"name":"軍用武器","items":[["捕網","Net","1gp","0","投擲 (5/15 ft.)、特殊"],["重弩","Heavy Crossbow","50gp","1d10 穿刺","重型、裝填、彈藥 (100/400 ft.)、雙手"],["長弓","Longbow","50gp","1d8 穿刺","重型、彈藥 (150/600 ft.)、雙手"],["吹箭筒","Blowgun","10gp","1 穿刺","裝填、彈藥 (25/100 ft.)"],["手弩","Hand Crossbow","75gp","1d6 穿刺","裝填、輕型、彈藥 (30/120 ft.)"],["彎刀","Scimitar","25gp","1d6 揮砍","輕型、靈巧"],["騎槍","Lance","10gp","1d12 穿刺","特殊、觸及"],["鞭","Whip","2gp","1d4 揮砍","觸及、靈巧"],["戰鎬","War Pick","5gp","1d8 穿刺",""],["戰錘","Warhammer","15gp","1d8 鈍擊","可雙手 (1d10)"],["戰斧","Battleaxe","10gp","1d8 揮砍","可雙手 (1d10)"],["短劍","Shortsword","10gp","1d6 穿刺","輕型、靈巧"],["連枷","Flail","10gp","1d8 鈍擊",""],["釘頭錘","Morningstar","15gp","1d8 穿刺",""],["長劍","Longsword","15gp","1d8 揮砍","可雙手 (1d10)"],["長柄槍","Pike","5gp","1d10 穿刺","重型、雙手、觸及"],["長柄刀","Glaive","20gp","1d10 揮砍","重型、雙手、觸及"],["斧槍","Halberd","20gp","1d10 揮砍","重型、雙手、觸及"],["刺劍","Rapier","25gp","1d8 穿刺","靈巧"],["巨錘","Maul","10gp","2d6 鈍擊","重型、雙手"],["巨劍","Greatsword","50gp","2d6 揮砍","重型、雙手"],["巨斧","Greataxe","30gp","1d12 揮砍","重型、雙手"],["三叉戟","Trident","5gp","1d6 穿刺","可雙手 (1d8)、投擲 (20/60 ft.)"]]},{"name":"彈藥","items":[["箭","Arrow","5cp","",""],["吹箭","Blowgun Needle","2cp","",""]]}]},{"cat":"冒險裝備","groups":[{"name":"","items":[["揹包","Backpack","2gp","",""],["箭袋","Quiver","1gp","","一個箭袋可以容納最多20枝箭。"],["睡袋","Bedroll","1gp","",""],["水袋","Waterskin","2sp","",""],["雙人帳篷","Two-Person Tent","2gp","",""],["醫療工具組","Healer Kit","5gp","",""],["附蓋提燈","Hooded Lantern","5gp","",""],["口糧(1天份)","Rations (1 day)","5sp","",""],["法術書","Spellbook","50gp","",""]]}]},{"cat":"法器","groups":[{"name":"","items":[["木質法杖","Wooden Staff","5gp","",""],["權杖","Rod","10gp","",""],["魔杖","Wand","10gp","",""],["護符","Amulet","5gp","",""],["徽章","Emblem","5gp","",""],["槲寄生枝","Sprig of Mistletoe","1gp","",""],["紫杉魔杖","Yew Wand","10gp","",""],["法球","Orb","20gp","",""],["水晶","Crystal","10gp","",""],["法杖","Staff","5gp","",""]]}]}];
+const ITEMS = [];
+SHOP.forEach(c => c.groups.forEach(g => g.items.forEach(([cn, en, price, stat, note]) => ITEMS.push({cat: c.cat, grp: g.name, cn, en, price, stat, note}))));
+const COIN_ORDER = ["cp","sp","ep","gp","pp"];
+const COIN_VAL = {cp: 1, sp: 10, ep: 50, gp: 100, pp: 1000};
+const COIN_NAME = {cp: "銅", sp: "銀", ep: "銀金", gp: "金", pp: "白金"};
+let shopCat = "all", shopQ = "";
+const parsePrice = p => { const m = /^(\d+)(cp|sp|ep|gp|pp)$/.exec(p || ""); return m ? {n: +m[1], u: m[2]} : null; };
+const priceText = p => { const x = parsePrice(p); return x ? `${x.n} ${x.u.toUpperCase()}` : "—"; };
+const walletCp = () => COIN_ORDER.reduce((t, u) => t + (S.coin[u] || 0) * COIN_VAL[u], 0);
+const fmtCp = cp => [Math.floor(cp / 100) && Math.floor(cp / 100) + " GP", Math.floor(cp % 100 / 10) && Math.floor(cp % 100 / 10) + " SP", cp % 10 && cp % 10 + " CP"].filter(Boolean).join(" ") || "0";
+// 付款：先用小面額硬幣湊，湊不齊再用最小的剩餘硬幣付並以 GP/SP/CP 找零
+function pay(cost) {
+  if (walletCp() < cost) return false;
+  const c = {...S.coin};
+  let rem = cost;
+  for (const u of COIN_ORDER) {
+    const use = Math.min(c[u] || 0, Math.floor(rem / COIN_VAL[u]));
+    c[u] = (c[u] || 0) - use; rem -= use * COIN_VAL[u];
+  }
+  if (rem > 0) {
+    const u = COIN_ORDER.find(k => (c[k] || 0) > 0);
+    c[u]--;
+    let change = COIN_VAL[u] - rem;
+    for (const k of ["gp", "sp", "cp"]) { const n = Math.floor(change / COIN_VAL[k]); c[k] = (c[k] || 0) + n; change -= n * COIN_VAL[k]; }
+  }
+  S.coin = c;
+  return true;
+}
+const noteOf = it => [it.stat, it.note].filter(Boolean).join("｜");
+function addItem(name, qty, note) {
+  const ex = S.inv.find(i => i.name === name);
+  if (ex) ex.qty += qty; else S.inv.push({name, qty, eq: false, note: note || ""});
+  renderInv();
+}
+const shopMsg = t => { $("#shopMsg").textContent = t; };
+const qtyOf = b => Math.max(1, parseInt(b.closest(".shopi").querySelector("input").value, 10) || 1);
+function renderShop() {
+  $("#wallet").textContent = "持有：" + ["pp","gp","ep","sp","cp"].map(u => `${COIN_NAME[u]} ${S.coin[u] || 0}`).join("　") + `　（約 ${fmtCp(walletCp())}）`;
+  $("#shopCats").innerHTML = ["all", ...SHOP.map(c => c.cat)].map(c =>
+    `<button data-shopcat="${esc(c)}" aria-pressed="${c === shopCat}">${c === "all" ? "全部" : esc(c)}</button>`).join("");
+  const q = shopQ.trim().toLowerCase();
+  const match = it => (shopCat === "all" || it.cat === shopCat) && (!q || [it.cn, it.en, it.stat, it.note, it.grp].some(t => String(t).toLowerCase().includes(q)));
+  let html = "", last = null;
+  ITEMS.forEach((it, id) => {
+    if (!match(it)) return;
+    const head = it.grp ? `${it.cat} › ${it.grp}` : it.cat;
+    if (head !== last) { html += `<h3>${esc(head)}</h3>`; last = head; }
+    html += `<div class="shopi"><div class="sh1"><span><b>${esc(it.cn)}</b><small>${esc(it.en)}</small></span><span class="price">${priceText(it.price)}</span></div>`
+      + (it.stat ? `<div class="sh2">${esc(it.stat)}</div>` : "")
+      + (it.note ? `<div class="sh3">${esc(it.note)}</div>` : "")
+      + `<div class="sh4"><input type="number" min="1" value="1" aria-label="數量"><button data-buy="${id}">購買</button>`
+      + (it.cat === "武器" && it.stat ? `<button data-toatk="${id}">加入攻擊</button>` : "") + `</div></div>`;
+  });
+  $("#shopList").innerHTML = html || '<p class="hint">找不到符合的商品。</p>';
+}
+document.addEventListener("input", e => { if (e.target.id === "shopQ") { shopQ = e.target.value; renderShop(); } });
+
 /* ---------- export / import (copy & paste text) ---------- */
 const PREFIX = "5ESHEET1:";
 const b64 = s => { let bin = ""; new TextEncoder().encode(s).forEach(x => bin += String.fromCharCode(x)); return btoa(bin); };
@@ -454,7 +537,7 @@ function clean(raw) {
   Object.keys(c.skill).forEach(k => c.skill[k] = Math.min(2, Math.max(0, num(c.skill[k]))));
   Object.keys(c.slots).forEach(l => { const s = obj(c.slots[l]); c.slots[l] = {max: Math.min(9, Math.max(0, num(s.max))), used: Math.max(0, num(s.used))}; });
   c.spells = arr(c.spells).map(s => ({name: str(s?.name), lv: Math.min(9, Math.max(0, num(s?.lv))), prep: !!s?.prep, fx: str(s?.fx)}));
-  c.inv = arr(c.inv).map(i => ({name: str(i?.name), qty: Math.max(0, num(i?.qty)), eq: !!i?.eq}));
+  c.inv = arr(c.inv).map(i => ({name: str(i?.name), qty: Math.max(0, num(i?.qty)), eq: !!i?.eq, note: str(i?.note)}));
   c.atk = arr(c.atk).map(a => ({name: str(a?.name), bonus: str(a?.bonus), dmg: str(a?.dmg)}));
   c.feat = arr(c.feat).map(f => ({name: str(f?.name), src: str(f?.src), fx: str(f?.fx)}));
   return c;
@@ -485,6 +568,7 @@ function importXfer() {
 function showTab(t) {
   document.querySelectorAll("#tabs button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === t)));
   document.querySelectorAll(".panel").forEach(p => p.hidden = p.id !== "p-" + t);
+  if (t === "shop") renderShop();
   window.scrollTo(0, 0);
 }
 function renderFeat() {
@@ -545,6 +629,21 @@ document.addEventListener("click", e => {
   else if (b.id === "xAll") { persist(); $("#xfer").value = encodeChars(Object.values(DB.chars)); xmsg(`已產生全部 ${Object.keys(DB.chars).length} 個角色的匯出文字，請按「複製」。`); }
   else if (b.id === "xCopy") copyXfer();
   else if (b.id === "xImp") importXfer();
+  else if (d.shopcat) { shopCat = d.shopcat; renderShop(); }
+  else if (d.buy) {
+    const it = ITEMS[+d.buy], q = qtyOf(b), pr = parsePrice(it.price);
+    if (!pr) shopMsg("這個商品沒有標價，無法購買。");
+    else {
+      const cost = pr.n * COIN_VAL[pr.u] * q;
+      if (!pay(cost)) shopMsg(`金錢不足：需要 ${fmtCp(cost)}，目前約有 ${fmtCp(walletCp())}。`);
+      else {
+        addItem(it.cn, q, noteOf(it)); renderShop();
+        shopMsg(`已購買 ${it.cn} ×${q}，花費 ${fmtCp(cost)}。`);
+        emit({who: who(), text: `購買 ${it.cn} ×${q}（${fmtCp(cost)}）`, crit: ""});
+      }
+    }
+  }
+  else if (d.toatk) { const it = ITEMS[+d.toatk]; S.atk.push({name: it.cn, bonus: "", dmg: it.stat}); renderAtk(); shopMsg(`已加入攻擊清單：${it.cn}，請到「擲骰」頁填入命中加值。`); }
   else if (b.id === "ftAdd") {
     const n = $("#ftName").value.trim(), s = $("#ftSrc").value.trim(), x = $("#ftFx").value.trim();
     if (!n && !x) return;
