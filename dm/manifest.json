@@ -1,0 +1,12 @@
+{
+  "name": "DM 帷幕",
+  "version": "1.0.0",
+  "manifest_version": 1,
+  "action": {
+    "title": "DM 帷幕",
+    "icon": "https://pekotea.github.io/dnd5e-sheet/dm/icon.svg",
+    "popover": "https://pekotea.github.io/dnd5e-sheet/dm/index.html",
+    "height": 720,
+    "width": 480
+  }
+}
