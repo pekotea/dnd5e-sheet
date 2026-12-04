@@ -50,12 +50,21 @@ details{background:var(--panel);border:1px solid var(--line);border-radius:6px;p
 summary{cursor:pointer;font-weight:600}
 details input{margin-top:8px}
 details button{margin-top:6px}
+.dim{color:var(--dim)}
+.pc{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px;margin-top:6px}
+.pc1{display:flex;gap:8px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
+.pc2{display:flex;gap:12px;flex-wrap:wrap;margin-top:6px}
+.pc b{color:var(--gold)}
+.hpbar{height:8px;background:var(--bg);border:1px solid var(--line);border-radius:4px;margin-top:6px;overflow:hidden}
+.hpbar i{display:block;height:100%;background:var(--acc)}
+.hpbar.low i{background:var(--bad)}
 </style>
 </head>
 <body>
 <main>
   <nav id="tabs" role="tablist" aria-label="頁面">
     <button role="tab" data-tab="init" aria-selected="true">先攻</button>
+    <button role="tab" data-tab="party" aria-selected="false">隊伍</button>
     <button role="tab" data-tab="dice" aria-selected="false">暗骰</button>
     <button role="tab" data-tab="notes" aria-selected="false">筆記</button>
   </nav>
@@ -80,6 +89,11 @@ details button{margin-top:6px}
       <label>AC<input id="aAc" placeholder="—"></label>
     </div>
     <button id="aAdd" class="pri" style="width:100%;margin-top:8px">新增</button>
+  </section>
+
+  <section class="panel" id="p-party" role="tabpanel" hidden>
+    <p class="hint" id="syncMsg" style="margin-top:0">正在連線到 Owlbear…</p>
+    <div id="party"></div>
   </section>
 
   <section class="panel" id="p-dice" role="tabpanel" hidden>
@@ -120,10 +134,12 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;
 const uid = () => Math.random().toString(36).slice(2, 8);
 const rnd = n => 1 + Math.floor(Math.random() * n);
 
-let D = {notes: [], init: {list: [], turn: null, round: 1}};
+const NS = "com.pekotea.dnd5e", STATUS_KEY = NS + "/status", INIT_KEY = NS + "/initiative";
+let obr = null, isGM = true, pubTimer = 0, lastPub = "";
+let D = {notes: [], init: {list: [], turn: null, round: 1}, seen: {}};
 try {
   const o = JSON.parse(localStorage.getItem(KEY));
-  if (o) D = {notes: Array.isArray(o.notes) ? o.notes : [], init: {...D.init, ...(o.init || {})}};
+  if (o) D = {notes: Array.isArray(o.notes) ? o.notes : [], init: {...D.init, ...(o.init || {})}, seen: o.seen || {}};
 } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch {} };
 
@@ -146,7 +162,7 @@ function addCombatants({name, count, init, mod, hp, ac}) {
   const nm = (name || "").trim() || "敵人", h = Math.max(0, parseInt(hp, 10) || 0);
   for (let k = 1; k <= n; k++) {
     const ini = init !== "" && init != null && !isNaN(+init) ? +init : rnd(20) + (parseInt(mod, 10) || 0);
-    D.init.list.push({id: uid(), name: n > 1 ? `${nm} ${k}` : nm, init: ini, hp: h, max: h, ac: (ac || "").trim(), note: ""});
+    D.init.list.push({id: uid(), name: n > 1 ? `${nm} ${k}` : nm, init: ini, hp: h, max: h, ac: (ac || "").trim(), note: "", vis: true});
   }
 }
 function removeCombatant(id) {
@@ -159,25 +175,83 @@ function changeHp(id, amt, heal) {
   if (!c || !c.max) return;
   c.hp = heal ? Math.min(c.max, c.hp + amt) : Math.max(0, c.hp - amt);
 }
+let party = [];
+const statusList = () => party.map(p => ({p, st: p.metadata && p.metadata[STATUS_KEY]})).filter(x => x.st);
+// 玩家擲先攻後，狀態裡會帶一個新的 ini.id；看到新 id 就加入或更新先攻表
+function ingest() {
+  let changed = false;
+  statusList().forEach(({p, st}) => {
+    if (!st.ini) return;
+    const key = p.id + ":" + st.cid;
+    if (D.seen[key] === st.ini.id) return;
+    D.seen[key] = st.ini.id;
+    const ex = D.init.list.find(c => c.key === key);
+    if (ex) { ex.init = Number(st.ini.v) || 0; ex.name = st.name || p.name; }
+    else D.init.list.push({id: uid(), key, pid: p.id, cid: st.cid, pc: true, vis: true, name: st.name || p.name, init: Number(st.ini.v) || 0, hp: 0, max: 0, ac: "", note: ""});
+    changed = true;
+  });
+  return changed;
+}
+function publicInit() {
+  const I = D.init, vis = sorted().filter(c => c.vis !== false);
+  return {round: I.round, turn: vis.some(c => c.id === I.turn) ? I.turn : null, list: vis.map(c => ({id: c.id, name: c.name, init: c.init, pid: c.pid || null}))};
+}
 /* ---------- end core ---------- */
+
+function publishInit() {
+  if (!obr || !isGM) return;
+  const payload = publicInit(), s = JSON.stringify(payload);
+  if (s === lastPub) return;
+  lastPub = s;
+  obr.room.setMetadata({[INIT_KEY]: payload}).catch(() => {});
+}
+function publishSoon() { clearTimeout(pubTimer); pubTimer = setTimeout(publishInit, 400); }
 
 function renderInit() {
   $("#round").textContent = `第 ${D.init.round} 輪`;
-  $("#clist").innerHTML = sorted().map(c => `
-    <li class="cb${c.id === D.init.turn ? " cur" : ""}${c.max && c.hp <= 0 ? " down" : ""}" data-id="${c.id}">
+  $("#clist").innerHTML = sorted().map(c => {
+    const st = c.pc ? (statusList().find(x => x.p.id === c.pid && x.st.cid === c.cid) || {}).st : null;
+    const down = c.pc ? (st && st.max && st.hp <= 0) : (c.max && c.hp <= 0);
+    const hid = c.vis === false;
+    const info = c.pc
+      ? '<span class="turn">PC</span>' + (st ? `<span>HP <b>${esc(st.hp)}</b> / ${esc(st.max)}</span><span>AC ${esc(st.ac)}</span>` : '<span class="dim">（玩家目前不在線上）</span>')
+      : (c.max ? `<span>HP <b>${c.hp}</b> / ${c.max}</span>` : "") + (c.ac !== "" ? `<span>AC ${esc(c.ac)}</span>` : "")
+        + (c.max ? '<input class="amt" type="number" min="0" placeholder="數值" aria-label="傷害或治療數值"><button data-dmg>傷害</button><button data-heal>治療</button>' : "");
+    return `
+    <li class="cb${c.id === D.init.turn ? " cur" : ""}${down ? " down" : ""}" data-id="${c.id}">
       <div class="cb1">
         <input class="ini" type="number" data-f="init" value="${c.init}" aria-label="先攻">
         <input class="nm" data-f="name" value="${esc(c.name)}" aria-label="名稱">
+        <button data-vis title="${hid ? "玩家看不到這一項（點擊改為顯示）" : "玩家看得到這一項（點擊改為隱藏）"}" aria-label="${hid ? "玩家看不到這一項，點擊改為顯示" : "玩家看得到這一項，點擊改為隱藏"}">${hid ? "🚫" : "👁"}</button>
         <button data-del aria-label="移除">×</button>
       </div>
       <div class="cb2">
         ${c.id === D.init.turn ? '<span class="turn">▶ 目前回合</span>' : ""}
-        ${c.max ? `<span>HP <b>${c.hp}</b> / ${c.max}</span>` : ""}
-        ${c.ac !== "" ? `<span>AC ${esc(c.ac)}</span>` : ""}
-        ${c.max ? '<input class="amt" type="number" min="0" placeholder="數值" aria-label="傷害或治療數值"><button data-dmg>傷害</button><button data-heal>治療</button>' : ""}
+        ${info}
       </div>
       <input data-f="note" value="${esc(c.note)}" placeholder="狀態／備註（例如：中毒、專注中）" aria-label="狀態或備註">
-    </li>`).join("") || '<li class="empty">還沒有戰鬥者。</li>';
+    </li>`;
+  }).join("") || '<li class="empty">還沒有戰鬥者。玩家在角色卡擲先攻後會自動出現在這裡。</li>';
+  publishSoon();
+}
+
+function renderParty() {
+  const list = statusList();
+  $("#party").innerHTML = list.map(({p, st}) => {
+    const pct = st.max ? Math.max(0, Math.min(100, Math.round(st.hp / st.max * 100))) : 0;
+    const sl = Object.keys(st.sl || {}).map(l => `${l} 環 ${st.sl[l][0]}/${st.sl[l][1]}`).join("　");
+    return `<div class="pc">
+      <div class="pc1"><b style="color:var(--text)">${esc(st.name || p.name)}</b><span class="dim">${esc(p.name)}${st.cls ? "｜" + esc(st.cls) : ""}${st.lv ? " Lv" + esc(st.lv) : ""}</span></div>
+      <div class="hpbar${pct <= 25 ? " low" : ""}"><i style="width:${pct}%"></i></div>
+      <div class="pc2"><span>HP <b>${esc(st.hp)}</b>/${esc(st.max)}${st.tmp ? ` (+${esc(st.tmp)})` : ""}</span><span>AC <b>${esc(st.ac)}</b></span><span>被動察覺 <b>${esc(st.pp)}</b></span>${st.dc ? `<span>法術 DC <b>${esc(st.dc)}</b></span>` : ""}<span>速度 ${esc(st.spd)}</span></div>
+      ${sl ? `<div class="dim" style="margin-top:4px">法術位剩餘：${sl}</div>` : ""}
+    </div>`;
+  }).join("") || '<p class="hint">還沒有收到玩家的資料。請玩家打開一次角色卡（之後會自動同步）。</p>';
+}
+function onParty(players) {
+  party = players || [];
+  if (ingest()) save();
+  renderParty(); renderInit();
 }
 
 /* ---------- secret dice ---------- */
@@ -275,6 +349,7 @@ document.addEventListener("click", e => {
     $("#aName").value = ""; $("#aInit").value = ""; $("#aCount").value = 1;
     renderInit();
   }
+  else if (li && d.vis !== undefined) { const c = D.init.list.find(x => x.id === li.dataset.id); c.vis = c.vis === false; renderInit(); }
   else if (li && d.del !== undefined) { removeCombatant(li.dataset.id); renderInit(); }
   else if (li && (d.dmg !== undefined || d.heal !== undefined)) {
     const amt = Math.max(0, parseInt(li.querySelector(".amt").value, 10) || 0);
@@ -303,6 +378,7 @@ document.addEventListener("input", e => {
   const t = e.target, d = t.dataset, li = t.closest(".cb");
   if (li && (d.f === "name" || d.f === "note")) {
     D.init.list.find(c => c.id === li.dataset.id)[d.f] = t.value; save();
+    if (d.f === "name") publishSoon();
   } else if (d.nf) {
     const det = t.closest("details"), n = D.notes.find(x => x.id === det.dataset.id);
     n[d.nf] = t.value;
@@ -322,7 +398,24 @@ document.addEventListener("keydown", e => {
   if (e.key === "Enter" && ["aName", "aCount", "aInit", "aMod", "aHp", "aAc"].includes(e.target.id)) $("#aAdd").click();
 });
 
-renderInit(); renderTray(); renderNotes();
+renderInit(); renderTray(); renderNotes(); renderParty();
+
+/* ---------- Owlbear connection (initiative sync + party overview) ---------- */
+const setSync = t => { $("#syncMsg").textContent = t; };
+(async () => {
+  try {
+    const OBR = (await import("https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm")).default;
+    if (!OBR.isAvailable) { setSync("目前不在 Owlbear 裡，同步功能停用。"); return; }
+    OBR.onReady(async () => {
+      obr = OBR;
+      try { isGM = (await OBR.player.getRole()) === "GM"; } catch {}
+      setSync(isGM ? "已連線。玩家的角色資料會自動出現在這裡；先攻表也會同步給玩家。" : "你不是 GM，先攻表不會同步給玩家。");
+      try { onParty(await OBR.party.getPlayers()); } catch {}
+      OBR.party.onChange(onParty);
+      lastPub = ""; publishSoon();
+    });
+  } catch { setSync("Owlbear SDK 載入失敗，同步功能停用（其他功能仍可使用）。"); }
+})();
 </script>
 </body>
 </html>
