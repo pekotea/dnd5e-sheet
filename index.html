@@ -98,6 +98,12 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
 .sh4 input{width:56px;flex:none;text-align:center}
 .sh4 button{flex:1}
 .nm small{display:block;color:var(--dim);font-size:12px}
+.tray{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-height:40px;margin-top:8px;padding:6px 8px;background:var(--panel);border:1px dashed var(--line);border-radius:6px}
+.tray .empty{color:var(--dim)}
+.tray button{padding:2px 8px}
+.freeres{margin-top:8px;text-align:center}
+.freeres .tot{font-size:32px;font-weight:700;color:var(--gold);line-height:1.2}
+.freeres .det{color:var(--dim);font-size:12px;overflow-wrap:anywhere}
 @media (prefers-reduced-motion:no-preference){button{transition:border-color .12s,background .12s}}
 </style>
 </head>
@@ -216,7 +222,16 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
   <button id="atkAdd" style="width:100%;margin-top:6px">新增攻擊</button>
 
   <h2>自由擲骰</h2>
+  <div class="row" style="margin-top:0"><label style="width:auto">加值 <input id="fbonus" type="number" value="0" style="width:80px" aria-label="加值"></label></div>
+  <h3>點選骰子加入（可重複點，例如點 3 次 d4 就是 3d4）</h3>
   <div id="dice"></div>
+  <div class="tray" id="tray" aria-live="polite"></div>
+  <div class="row" style="margin-top:6px">
+    <button id="trUndo" style="flex:1">撤銷上一顆</button>
+    <button id="trClear" style="flex:1">全部清除</button>
+    <button id="trRoll" style="flex:2;background:var(--acc);color:#10201c;border-color:var(--acc);font-weight:600">骰骰子</button>
+  </div>
+  <div class="freeres" id="freeRes" aria-live="polite"></div>
 
   </section>
 
@@ -379,7 +394,10 @@ document.addEventListener("click", e => {
   else if (d.pip) { S.skill[d.pip] = ((S.skill[d.pip] || 0) + 1) % 3; persist(); }
   else if (d.skill) { const s = SKILLS.find(x => x[0] === d.skill); rollD20(s[1], skillBonus(s[0], s[2])); }
   else if (b.id === "init") { rollD20("先攻", mod(S.ab.dex)); }
-  else if (d.die) { const n = +d.die; emit({ who: who(), text: `d${n}：${rnd(n)}`, crit: "" }); }
+  else if (d.die) {
+    if (tray.length >= 50) $("#freeRes").textContent = "最多一次骰 50 顆。";
+    else { tray.push(+d.die); renderTray(); }
+  }
   refresh();
 });
 
@@ -448,8 +466,37 @@ function rollExpr(expr, crit) {
   }
   return parts.length ? {total, text: parts.join(" ")} : null;
 }
+/* ---------- free dice tray ---------- */
+let tray = [];
+const fbonus = () => parseInt($("#fbonus").value, 10) || 0;
+const sgn = b => b > 0 ? "+" : "-";
+function trayCounts() { const c = {}; tray.forEach(n => c[n] = (c[n] || 0) + 1); return c; }
+function renderTray() {
+  const cnt = trayCounts(), b = fbonus();
+  const chips = Object.keys(cnt).map(Number).sort((a, c) => a - c).map(n =>
+    `<button data-trdel="${n}" title="點擊移除所有 d${n}" aria-label="移除所有 d${n}">${cnt[n]}d${n} ✕</button>`);
+  $("#tray").innerHTML = chips.length
+    ? chips.join("<span>+</span>") + (b ? `<span>${sgn(b)} ${Math.abs(b)}</span>` : "")
+    : '<span class="empty">尚未選擇骰子，請點上方的骰子</span>';
+}
+function rollTray() {
+  const res = $("#freeRes");
+  if (!tray.length) { res.textContent = "請先點選要骰的骰子。"; return; }
+  const b = fbonus(), by = {};
+  tray.forEach(n => (by[n] ||= []).push(rnd(n)));
+  const faces = Object.keys(by).map(Number).sort((a, c) => a - c);
+  const expr = faces.map(n => `${by[n].length}d${n}`).join("+") + (b ? `${sgn(b)}${Math.abs(b)}` : "");
+  const det = faces.map(n => `${by[n].length}d${n}[${by[n].join(",")}]`).join(" + ") + (b ? ` ${sgn(b)} ${Math.abs(b)}` : "");
+  const total = faces.reduce((t, n) => t + by[n].reduce((a, c) => a + c, 0), 0) + b;
+  res.innerHTML = '<div class="tot"></div><div class="det"></div>';
+  res.querySelector(".tot").textContent = total;
+  res.querySelector(".det").textContent = `${expr}：${det}`;
+  emit({who: who(), text: `自由擲骰 ${expr}：${det} = ${total}`, crit: ""});
+}
+document.addEventListener("input", e => { if (e.target.id === "fbonus") renderTray(); });
+
 /* ---------- shop ---------- */
-const SHOP = [{"cat":"護甲","groups":[{"name":"輕甲","items":[["綿甲","Padded Armor","5gp","AC 11 + 敏捷調整","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"],["皮甲","Leather Armor","10gp","AC 11 + 敏捷調整",""],["鑲釘皮甲","Studded Leather Armor","45gp","AC 12 + 敏捷調整",""]]},{"name":"中甲","items":[["生皮甲","Hide Armor","10gp","AC 12 + 敏捷調整（最高2）",""],["鱗甲","Scale Mail","50gp","AC 14 + 敏捷調整（最高2）","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"],["鍊甲衫","Chain Shirt","50gp","AC 13 + 敏捷調整（最高2）",""],["釘刺甲","Spiked Armor","75gp","AC 14 + 敏捷調整（最高2）","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"],["護胸甲","Breastplate","400gp","AC 14 + 敏捷調整（最高2）",""],["半身板甲","Half Plate Armor","750gp","AC 15 + 敏捷調整（最高2）","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"]]},{"name":"重甲","items":[["環甲","Ring Mail","30gp","AC 14","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"],["鎖子甲","Chain Mail","75gp","AC 16","穿戴者在敏捷（隱匿）鑑定上具有劣勢。如果穿戴者的力量屬性不到 13，他們的移動速度減少10尺。"],["條板甲","Splint Armor","200gp","AC 17","穿戴者在敏捷（隱匿）鑑定上具有劣勢。如果穿戴者的力量屬性不到 15，他們的移動速度減少10尺。"],["全身板甲","Plate Armor","1500gp","AC 18","穿戴者在敏捷（隱匿）鑑定上具有劣勢。如果穿戴者的力量屬性不到 15，他們的移動速度減少10尺。"],["盾牌","Shield","10gp","AC +2","你同時只能受益於一面盾牌的效果。"]]}]},{"cat":"武器","groups":[{"name":"簡易武器","items":[["輕弩","Light Crossbow","25gp","1d8 穿刺","裝填、彈藥 (80/320 ft.)、雙手"],["短弓","Shortbow","25gp","1d6 穿刺","彈藥 (80/320 ft.)、雙手"],["飛鏢","Dart","5cp","1d4 穿刺","投擲 (20/60 ft.)、靈巧"],["投石索","Sling","1sp","1d4 鈍擊","彈藥 (30/120 ft.)"],["鐮刀","Sickle","1gp","1d4 揮砍","輕型"],["標槍","Javelin","5sp","1d6 穿刺","投擲 (30/120 ft.)"],["輕錘","Light Hammer","2gp","1d4 鈍擊","投擲 (20/60 ft.)、輕型"],["硬頭錘","Mace","5gp","1d6 鈍擊",""],["棍棒","Club","1sp","1d4 鈍擊","輕型"],["長棍","Quarterstaff","2sp","1d6 鈍擊","可雙手 (1d8)"],["矛","Spear","1gp","1d6 穿刺","可雙手 (1d8)、投擲 (20/60 ft.)"],["巨棍","Greatclub","2sp","1d8 鈍擊","雙手"],["手斧","Handaxe","5gp","1d6 揮砍","投擲 (20/60 ft.)、輕型"],["匕首","Dagger","25gp","1d4 穿刺","投擲 (20/60 ft.)、輕型、靈巧"]]},{"name":"軍用武器","items":[["捕網","Net","1gp","0","投擲 (5/15 ft.)、特殊"],["重弩","Heavy Crossbow","50gp","1d10 穿刺","重型、裝填、彈藥 (100/400 ft.)、雙手"],["長弓","Longbow","50gp","1d8 穿刺","重型、彈藥 (150/600 ft.)、雙手"],["吹箭筒","Blowgun","10gp","1 穿刺","裝填、彈藥 (25/100 ft.)"],["手弩","Hand Crossbow","75gp","1d6 穿刺","裝填、輕型、彈藥 (30/120 ft.)"],["彎刀","Scimitar","25gp","1d6 揮砍","輕型、靈巧"],["騎槍","Lance","10gp","1d12 穿刺","特殊、觸及"],["鞭","Whip","2gp","1d4 揮砍","觸及、靈巧"],["戰鎬","War Pick","5gp","1d8 穿刺",""],["戰錘","Warhammer","15gp","1d8 鈍擊","可雙手 (1d10)"],["戰斧","Battleaxe","10gp","1d8 揮砍","可雙手 (1d10)"],["短劍","Shortsword","10gp","1d6 穿刺","輕型、靈巧"],["連枷","Flail","10gp","1d8 鈍擊",""],["釘頭錘","Morningstar","15gp","1d8 穿刺",""],["長劍","Longsword","15gp","1d8 揮砍","可雙手 (1d10)"],["長柄槍","Pike","5gp","1d10 穿刺","重型、雙手、觸及"],["長柄刀","Glaive","20gp","1d10 揮砍","重型、雙手、觸及"],["斧槍","Halberd","20gp","1d10 揮砍","重型、雙手、觸及"],["刺劍","Rapier","25gp","1d8 穿刺","靈巧"],["巨錘","Maul","10gp","2d6 鈍擊","重型、雙手"],["巨劍","Greatsword","50gp","2d6 揮砍","重型、雙手"],["巨斧","Greataxe","30gp","1d12 揮砍","重型、雙手"],["三叉戟","Trident","5gp","1d6 穿刺","可雙手 (1d8)、投擲 (20/60 ft.)"]]},{"name":"彈藥","items":[["箭","Arrow","5cp","",""],["吹箭","Blowgun Needle","2cp","",""]]}]},{"cat":"冒險裝備","groups":[{"name":"","items":[["揹包","Backpack","2gp","",""],["箭袋","Quiver","1gp","","一個箭袋可以容納最多20枝箭。"],["睡袋","Bedroll","1gp","",""],["水袋","Waterskin","2sp","",""],["雙人帳篷","Two-Person Tent","2gp","",""],["醫療工具組","Healer Kit","5gp","",""],["附蓋提燈","Hooded Lantern","5gp","",""],["口糧(1天份)","Rations (1 day)","5sp","",""],["法術書","Spellbook","50gp","",""]]}]},{"cat":"法器","groups":[{"name":"","items":[["木質法杖","Wooden Staff","5gp","",""],["權杖","Rod","10gp","",""],["魔杖","Wand","10gp","",""],["護符","Amulet","5gp","",""],["徽章","Emblem","5gp","",""],["槲寄生枝","Sprig of Mistletoe","1gp","",""],["紫杉魔杖","Yew Wand","10gp","",""],["法球","Orb","20gp","",""],["水晶","Crystal","10gp","",""],["法杖","Staff","5gp","",""]]}]}];
+const SHOP = [{"cat":"護甲","groups":[{"name":"輕甲","items":[["綿甲","Padded Armor","5gp","AC 11 + 敏捷調整","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"],["皮甲","Leather Armor","10gp","AC 11 + 敏捷調整",""],["鑲釘皮甲","Studded Leather Armor","45gp","AC 12 + 敏捷調整",""]]},{"name":"中甲","items":[["生皮甲","Hide Armor","10gp","AC 12 + 敏捷調整（最高2）",""],["鱗甲","Scale Mail","50gp","AC 14 + 敏捷調整（最高2）","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"],["鍊甲衫","Chain Shirt","50gp","AC 13 + 敏捷調整（最高2）",""],["釘刺甲","Spiked Armor","75gp","AC 14 + 敏捷調整（最高2）","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"],["護胸甲","Breastplate","400gp","AC 14 + 敏捷調整（最高2）",""],["半身板甲","Half Plate Armor","750gp","AC 15 + 敏捷調整（最高2）","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"]]},{"name":"重甲","items":[["環甲","Ring Mail","30gp","AC 14","穿戴者在敏捷（隱匿）鑑定上具有劣勢。"],["鎖子甲","Chain Mail","75gp","AC 16","穿戴者在敏捷（隱匿）鑑定上具有劣勢。如果穿戴者的力量屬性不到 13，他們的移動速度減少10尺。"],["條板甲","Splint Armor","200gp","AC 17","穿戴者在敏捷（隱匿）鑑定上具有劣勢。如果穿戴者的力量屬性不到 15，他們的移動速度減少10尺。"],["全身板甲","Plate Armor","1500gp","AC 18","穿戴者在敏捷（隱匿）鑑定上具有劣勢。如果穿戴者的力量屬性不到 15，他們的移動速度減少10尺。"],["盾牌","Shield","10gp","AC +2","你同時只能受益於一面盾牌的效果。"]]}]},{"cat":"武器","groups":[{"name":"簡易武器","items":[["輕弩","Light Crossbow","25gp","1d8 穿刺","裝填、彈藥 (80/320 ft.)、雙手"],["短弓","Shortbow","25gp","1d6 穿刺","彈藥 (80/320 ft.)、雙手"],["飛鏢","Dart","5cp","1d4 穿刺","投擲 (20/60 ft.)、靈巧"],["投石索","Sling","1sp","1d4 鈍擊","彈藥 (30/120 ft.)"],["鐮刀","Sickle","1gp","1d4 揮砍","輕型"],["標槍","Javelin","5sp","1d6 穿刺","投擲 (30/120 ft.)"],["輕錘","Light Hammer","2gp","1d4 鈍擊","投擲 (20/60 ft.)、輕型"],["硬頭錘","Mace","5gp","1d6 鈍擊",""],["棍棒","Club","1sp","1d4 鈍擊","輕型"],["長棍","Quarterstaff","2sp","1d6 鈍擊","可雙手 (1d8)"],["矛","Spear","1gp","1d6 穿刺","可雙手 (1d8)、投擲 (20/60 ft.)"],["巨棍","Greatclub","2sp","1d8 鈍擊","雙手"],["手斧","Handaxe","5gp","1d6 揮砍","投擲 (20/60 ft.)、輕型"],["匕首","Dagger","25gp","1d4 穿刺","投擲 (20/60 ft.)、輕型、靈巧"]]},{"name":"軍用武器","items":[["捕網","Net","1gp","0","投擲 (5/15 ft.)、特殊"],["重弩","Heavy Crossbow","50gp","1d10 穿刺","重型、裝填、彈藥 (100/400 ft.)、雙手"],["長弓","Longbow","50gp","1d8 穿刺","重型、彈藥 (150/600 ft.)、雙手"],["吹箭筒","Blowgun","10gp","1 穿刺","裝填、彈藥 (25/100 ft.)"],["手弩","Hand Crossbow","75gp","1d6 穿刺","裝填、輕型、彈藥 (30/120 ft.)"],["彎刀","Scimitar","25gp","1d6 揮砍","輕型、靈巧"],["騎槍","Lance","10gp","1d12 穿刺","特殊、觸及"],["鞭","Whip","2gp","1d4 揮砍","觸及、靈巧"],["戰鎬","War Pick","5gp","1d8 穿刺",""],["戰錘","Warhammer","15gp","1d8 鈍擊","可雙手 (1d10)"],["戰斧","Battleaxe","10gp","1d8 揮砍","可雙手 (1d10)"],["短劍","Shortsword","10gp","1d6 穿刺","輕型、靈巧"],["連枷","Flail","10gp","1d8 鈍擊",""],["釘頭錘","Morningstar","15gp","1d8 穿刺",""],["長劍","Longsword","15gp","1d8 揮砍","可雙手 (1d10)"],["長柄槍","Pike","5gp","1d10 穿刺","重型、雙手、觸及"],["長柄刀","Glaive","20gp","1d10 揮砍","重型、雙手、觸及"],["斧槍","Halberd","20gp","1d10 揮砍","重型、雙手、觸及"],["刺劍","Rapier","25gp","1d8 穿刺","靈巧"],["巨錘","Maul","10gp","2d6 鈍擊","重型、雙手"],["巨劍","Greatsword","50gp","2d6 揮砍","重型、雙手"],["巨斧","Greataxe","30gp","1d12 揮砍","重型、雙手"],["三叉戟","Trident","5gp","1d6 穿刺","可雙手 (1d8)、投擲 (20/60 ft.)"]]},{"name":"彈藥","items":[["箭","Arrow","5cp","",""],["吹箭","Blowgun Needle","2cp","",""]]}]},{"cat":"冒險裝備","groups":[{"name":"","items":[["揹包","Backpack","2gp","",""],["箭袋","Quiver","1gp","","一個箭袋可以容納最多20枝箭。"],["睡袋","Bedroll","1gp","",""],["水袋","Waterskin","2sp","",""],["雙人帳篷","Two-Person Tent","2gp","",""],["醫療工具組","Healer Kit","5gp","",""],["附蓋提燈","Hooded Lantern","5gp","",""],["口糧(1天份)","Rations (1 day)","5sp","",""],["法術書","Spellbook","50gp","",""]]}]},{"cat":"法器","groups":[{"name":"","items":[["木質法杖","Wooden Staff","5gp","",""],["權杖","Rod","10gp","",""],["魔杖","Wand","10gp","",""],["護符","Amulet","5gp","",""],["徽章","Emblem","5gp","",""],["槲寄生枝","Sprig of Mistletoe","1gp","",""],["紫杉魔杖","Yew Wand","10gp","",""],["法球","Orb","20gp","",""],["水晶","Crystal","10gp","",""],["法杖","Staff","5gp","",""]]}]},{"cat":"藥水","groups":[{"name":"","items":[["治療藥水","Potion of Healing","50gp","回復 2d4+2 HP","一個動作使用"]]}]}];
 const ITEMS = [];
 SHOP.forEach(c => c.groups.forEach(g => g.items.forEach(([cn, en, price, stat, note]) => ITEMS.push({cat: c.cat, grp: g.name, cn, en, price, stat, note}))));
 const COIN_ORDER = ["cp","sp","ep","gp","pp"];
@@ -629,6 +676,10 @@ document.addEventListener("click", e => {
   else if (b.id === "xAll") { persist(); $("#xfer").value = encodeChars(Object.values(DB.chars)); xmsg(`已產生全部 ${Object.keys(DB.chars).length} 個角色的匯出文字，請按「複製」。`); }
   else if (b.id === "xCopy") copyXfer();
   else if (b.id === "xImp") importXfer();
+  else if (d.trdel) { tray = tray.filter(n => n !== +d.trdel); renderTray(); }
+  else if (b.id === "trUndo") { tray.pop(); renderTray(); }
+  else if (b.id === "trClear") { tray = []; renderTray(); }
+  else if (b.id === "trRoll") rollTray();
   else if (d.shopcat) { shopCat = d.shopcat; renderShop(); }
   else if (d.buy) {
     const it = ITEMS[+d.buy], q = qtyOf(b), pr = parsePrice(it.price);
@@ -711,6 +762,7 @@ document.addEventListener("click", e => {
 });
 
 $("#log").innerHTML = '<li class="empty">還沒有擲骰。</li>';
+renderTray();
 fill();
 refresh();
 
