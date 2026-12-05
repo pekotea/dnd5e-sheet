@@ -135,7 +135,9 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
   </div>
   <input class="name" data-k="name" placeholder="角色名稱" aria-label="角色名稱">
   <div class="row">
-    <input data-k="cls" placeholder="種族／職業" aria-label="種族與職業">
+    <input data-k="race" placeholder="種族" aria-label="種族">
+    <input data-k="bg" placeholder="背景" aria-label="背景">
+    <input data-k="cls" placeholder="職業" aria-label="職業">
   </div>
   <div class="row">
     <label style="flex:1">經驗值 <input data-k="xp" type="number" min="0" aria-label="經驗值"></label>
@@ -281,7 +283,7 @@ const PIP = ["○","●","◉"];
 const PIP_LABEL = ["未熟練","熟練","專精"];
 
 const KEY2 = "dnd5e-sheet:v2";
-const def = () => ({name:"",cls:"",level:1,ab:{str:10,dex:10,con:10,int:10,wis:10,cha:10},save:{},skill:{},hp:10,hpMax:10,temp:0,ac:10,speed:30,xp:0,initMod:0,spent:{},atk:[],feat:[],sa:"",slots:{},spells:[],inv:[],coin:{cp:0,sp:0,ep:0,gp:0,pp:0}});
+const def = () => ({name:"",cls:"",level:1,ab:{str:10,dex:10,con:10,int:10,wis:10,cha:10},save:{},skill:{},hp:10,hpMax:10,temp:0,ac:10,speed:30,xp:0,initMod:0,race:"",bg:"",spent:{},atk:[],feat:[],sa:"",slots:{},spells:[],inv:[],coin:{cp:0,sp:0,ep:0,gp:0,pp:0}});
 const norm = c => { const d = def(); return {...d, ...c, ab:{...d.ab, ...c.ab}, coin:{...d.coin, ...c.coin}}; };
 const uid = () => "c" + Math.random().toString(36).slice(2, 8);
 let DB = null;
@@ -436,7 +438,7 @@ function updSpell() {
 function renderChars() {
   DB.chars[DB.cur] = S;
   $("#charSel").innerHTML = Object.entries(DB.chars).map(([id, c]) =>
-    `<option value="${id}"${id === DB.cur ? " selected" : ""}>${esc(c.name || "未命名角色")}${c.cls ? "（" + esc(c.cls) + "）" : ""}</option>`).join("");
+    `<option value="${id}"${id === DB.cur ? " selected" : ""}>${esc(c.name || "未命名角色")}${[c.race, c.cls].filter(Boolean).length ? "（" + [c.race, c.cls].filter(Boolean).map(esc).join(" ") + "）" : ""}</option>`).join("");
 }
 function renderPips(l) {
   const s = slot(l), el = $(`#pips${l}`);
@@ -463,14 +465,16 @@ function renderSpells() {
 }
 function renderInv() {
   $("#inv").innerHTML = S.inv.map((it, i) =>
-    `<li><button class="pip p${it.eq ? 1 : 0}" data-eq="${i}" title="已裝備" aria-label="已裝備">${it.eq ? "●" : "○"}</button><span class="nm">${esc(it.name)}${it.note ? `<small>${esc(it.note)}</small>` : ""}</span><input type="number" min="0" data-qty="${i}" value="${it.qty}" aria-label="數量"><button data-delitem="${i}" aria-label="刪除物品">×</button></li>`).join("")
+    `<li><button class="pip p${it.eq ? 1 : 0}" data-eq="${i}" title="已裝備" aria-label="已裝備">${it.eq ? "●" : "○"}</button><button class="pip p${isAmmo(it) ? 1 : 0}" data-ammotog="${i}" title="標記為彈藥（可在攻擊的彈藥選單中選用）" aria-label="標記為彈藥">彈</button><span class="nm">${esc(it.name)}${it.note ? `<small>${esc(it.note)}</small>` : ""}</span><input type="number" min="0" data-qty="${i}" value="${it.qty}" aria-label="數量"><button data-delitem="${i}" aria-label="刪除物品">×</button></li>`).join("")
     || '<li class="empty">背包是空的。</li>';
   $("#coins").innerHTML = COINS.map(([k, n]) =>
     `<label>${n}<input type="number" min="0" data-coin="${k}" value="${S.coin[k] || 0}" aria-label="${n}幣"></label>`).join("");
   renderAtk();
 }
+// 彈藥判斷：使用者標記過就照標記；沒標記過的，名稱符合商店「彈藥」類的也算
+const isAmmo = it => it.ammo === true || (it.ammo === undefined && ITEMS.some(x => x.grp === "彈藥" && x.cn === it.name));
 const ammoOptions = cur => {
-  const names = [...new Set(S.inv.map(i => i.name))];
+  const names = [...new Set(S.inv.filter(isAmmo).map(i => i.name))];
   if (cur && !names.includes(cur)) names.push(cur);
   return '<option value="">不消耗彈藥</option>' + names.map(n => `<option value="${esc(n)}"${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("");
 };
@@ -496,17 +500,58 @@ function rollExpr(expr, crit) {
 }
 /* ---------- sync with the DM screen ---------- */
 const NS = "com.pekotea.dnd5e", STATUS_KEY = NS + "/status", INIT_KEY = NS + "/initiative";
-let iniStamp = null, pubTimer = 0, initState = {list: []}, myId = "";
+let iniStamp = null, pubTimer = 0, shTimer = 0, initState = {list: []}, myId = "";
+const SHEET_KEY = NS + "/sheet", SHEET_LIMIT = 7000;
 function statusOf() {
   const sl = {};
   for (let l = 1; l <= 9; l++) { const s = S.slots[l]; if (s && s.max) sl[l] = [s.max - s.used, s.max]; }
-  const st = {cid: DB.cur, name: S.name, cls: S.cls, lv: S.level, hp: S.hp, max: S.hpMax, tmp: S.temp, ac: S.ac, spd: S.speed,
+  const st = {cid: DB.cur, name: S.name, cls: S.cls, race: S.race, bg: S.bg, lv: S.level, hp: S.hp, max: S.hpMax, tmp: S.temp, ac: S.ac, spd: S.speed,
     pp: 10 + skillBonus("perception", "wis"), dc: S.sa ? 8 + mod(S.ab[S.sa]) + prof() : null, sl};
   if (iniStamp && iniStamp.cid === DB.cur) st.ini = {v: iniStamp.v, id: iniStamp.id};
   return st;
 }
 function publishNow() { if (obr) obr.player.setMetadata({[STATUS_KEY]: statusOf()}).catch(() => {}); }
-function publishSoon() { clearTimeout(pubTimer); pubTimer = setTimeout(publishNow, 400); }
+function publishSoon() {
+  clearTimeout(pubTimer); pubTimer = setTimeout(publishNow, 400);
+  clearTimeout(shTimer); shTimer = setTimeout(publishSheet, 1500);
+}
+// 給 GM 檢視用的完整角色卡快照（已預先算好各項加值）；太長時依序縮短說明文字
+function snapOf(lv) {
+  const cut = (t, n) => lv === 0 ? t : String(t || "").slice(0, n);
+  const sl = {};
+  for (let l = 1; l <= 9; l++) { const s = S.slots[l]; if (s && s.max) sl[l] = [s.max - s.used, s.max]; }
+  return {
+    n: S.name, r: S.race, b: S.bg, c: S.cls, lv: S.level, xp: S.xp,
+    hp: S.hp, mx: S.hpMax, tp: S.temp, ac: S.ac, spd: S.speed, ini: initBonus(), pb: prof(),
+    pp: 10 + skillBonus("perception", "wis"),
+    dc: S.sa ? 8 + mod(S.ab[S.sa]) + prof() : null, sa: S.sa ? ABIL.find(a => a[0] === S.sa)[1] : "",
+    ab: ABIL.map(([k, n]) => [n, S.ab[k], mod(S.ab[k]), saveBonus(k), S.save[k] ? 1 : 0]),
+    sk: SKILLS.map(([id, n, ab]) => [n, skillBonus(id, ab), S.skill[id] || 0]),
+    sl, coin: S.coin,
+    sp: S.spells.map(s => [s.name, s.lv, s.prep ? 1 : 0, cut(s.fx, lv === 1 ? 150 : 50)]),
+    ft: S.feat.map(f => [f.name, f.src, cut(f.fx, lv === 1 ? 200 : 80)]),
+    inv: S.inv.map(i => [i.name, i.qty, i.eq ? 1 : 0, lv === 2 ? "" : cut(i.note, 60)]),
+    atk: S.atk.map(a => [a.name, a.bonus, a.dmg, a.ammo || ""])
+  };
+}
+async function packSheet() {
+  for (const lv of [0, 1, 2]) {
+    const raw = JSON.stringify(snapOf(lv));
+    let out = "js:" + raw;
+    try {
+      const buf = await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
+      let bin = ""; new Uint8Array(buf).forEach(x => bin += String.fromCharCode(x));
+      out = "gz:" + btoa(bin);
+    } catch {}
+    if (out.length <= SHEET_LIMIT) return out;
+  }
+  return null;
+}
+async function publishSheet() {
+  if (!obr) return;
+  const d = await packSheet();
+  obr.player.setMetadata({[SHEET_KEY]: {cid: DB.cur, d: d || "", big: !d}}).catch(() => {});
+}
 function sendInit(total) { iniStamp = {cid: DB.cur, v: total, id: uid()}; publishNow(); }
 const initBonus = () => mod(S.ab.dex) + (S.initMod || 0);
 // 消耗彈藥：扣背包數量並記進「本場消耗」；回傳剩餘數量，沒有彈藥回傳 -1
@@ -531,7 +576,7 @@ function recoverAmmo() {
   const ents = Object.entries(S.spent || {}).filter(([, n]) => n > 0);
   if (!ents.length) return;
   const got = [];
-  ents.forEach(([name, c]) => { const n = Math.floor(c / 2); if (n > 0) { addItem(name, n, ""); got.push(`${name} ×${n}`); } });
+  ents.forEach(([name, c]) => { const n = Math.floor(c / 2); if (n > 0) { addItem(name, n, "", true); got.push(`${name} ×${n}`); } });
   const used = ents.map(([n, c]) => `${n} ×${c}`).join("、");
   S.spent = {};
   renderAmmo();
@@ -623,9 +668,9 @@ function ammoFor(it) {
   return a ? a.cn : "";
 }
 const noteOf = it => [it.stat, it.note].filter(Boolean).join("｜");
-function addItem(name, qty, note) {
+function addItem(name, qty, note, ammo) {
   const ex = S.inv.find(i => i.name === name);
-  if (ex) ex.qty += qty; else S.inv.push({name, qty, eq: false, note: note || ""});
+  if (ex) ex.qty += qty; else S.inv.push({name, qty, eq: false, note: note || "", ...(ammo ? {ammo: true} : {})});
   renderInv();
 }
 const shopMsg = t => { $("#shopMsg").textContent = t; };
@@ -671,7 +716,7 @@ function clean(raw) {
   const c = norm(raw), d = def();
   const obj = v => v && typeof v === "object" && !Array.isArray(v) ? v : {};
   const arr = v => Array.isArray(v) ? v : [];
-  ["name", "cls", "sa"].forEach(k => c[k] = str(c[k]));
+  ["name", "race", "bg", "cls", "sa"].forEach(k => c[k] = str(c[k]));
   if (!["str","dex","con","int","wis","cha"].includes(c.sa)) c.sa = "";
   ["level","xp","initMod","hp","hpMax","temp","ac","speed"].forEach(k => c[k] = num(c[k], d[k]));
   c.level = Math.min(20, Math.max(1, c.level));
@@ -682,7 +727,7 @@ function clean(raw) {
   Object.keys(c.skill).forEach(k => c.skill[k] = Math.min(2, Math.max(0, num(c.skill[k]))));
   Object.keys(c.slots).forEach(l => { const s = obj(c.slots[l]); c.slots[l] = {max: Math.min(9, Math.max(0, num(s.max))), used: Math.max(0, num(s.used))}; });
   c.spells = arr(c.spells).map(s => ({name: str(s?.name), lv: Math.min(9, Math.max(0, num(s?.lv))), prep: !!s?.prep, fx: str(s?.fx)}));
-  c.inv = arr(c.inv).map(i => ({name: str(i?.name), qty: Math.max(0, num(i?.qty)), eq: !!i?.eq, note: str(i?.note)}));
+  c.inv = arr(c.inv).map(i => ({name: str(i?.name), qty: Math.max(0, num(i?.qty)), eq: !!i?.eq, note: str(i?.note), ...(i && i.ammo !== undefined ? {ammo: !!i.ammo} : {})}));
   c.atk = arr(c.atk).map(a => ({name: str(a?.name), bonus: str(a?.bonus), dmg: str(a?.dmg), ammo: str(a?.ammo)}));
   c.feat = arr(c.feat).map(f => ({name: str(f?.name), src: str(f?.src), fx: str(f?.fx)}));
   return c;
@@ -731,7 +776,7 @@ document.addEventListener("input", e => {
   else if (d.af) S.atk[+d.ai][d.af] = t.value;
   else if (d.spfx) S.spells[+d.spfx].fx = t.value;
   else if (d.ff) S.feat[+d.fi][d.ff] = t.value;
-  else if (d.k === "name" || d.k === "cls") { renderChars(); return; }
+  else if (d.k === "name" || d.k === "cls" || d.k === "race") { renderChars(); return; }
   else return;
   persist();
 });
@@ -790,7 +835,7 @@ document.addEventListener("click", e => {
       const cost = pr.n * COIN_VAL[pr.u] * q;
       if (!pay(cost)) shopMsg(`金錢不足：需要 ${fmtCp(cost)}，目前約有 ${fmtCp(walletCp())}。`);
       else {
-        addItem(it.cn, q, noteOf(it)); renderShop();
+        addItem(it.cn, q, noteOf(it), it.grp === "彈藥"); renderShop();
         shopMsg(`已購買 ${it.cn} ×${q}，花費 ${fmtCp(cost)}。`);
         emit({who: who(), text: `購買 ${it.cn} ×${q}（${fmtCp(cost)}）`, crit: ""});
       }
@@ -827,6 +872,7 @@ document.addEventListener("click", e => {
     }
   }
   else if (d.eq) { const it = S.inv[+d.eq]; it.eq = !it.eq; renderInv(); }
+  else if (d.ammotog) { const it = S.inv[+d.ammotog]; it.ammo = !isAmmo(it); renderInv(); }
   else if (d.delitem) { S.inv.splice(+d.delitem, 1); renderInv(); }
   else if (b.id === "spAdd") {
     const n = $("#spName").value.trim();
@@ -903,7 +949,7 @@ try {
       try { playerName = await OBR.player.getName(); } catch {}
       try { myId = OBR.player.id || await OBR.player.getId(); } catch {}
       try {
-        publishNow();
+        publishNow(); publishSheet();
         applyInit((await OBR.room.getMetadata())[INIT_KEY]);
         OBR.room.onMetadataChange(m => applyInit(m[INIT_KEY]));
         obrStatus("已連線，角色資料與擲骰會同步。");
