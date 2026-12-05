@@ -108,6 +108,10 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
 .ir.cur{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
 .ir.me .nm{color:var(--gold);font-weight:600}
 .ir b{width:36px;text-align:center;flex:none}
+.stat input.mini{font-size:12px;font-weight:400;border-color:var(--line);margin-top:4px}
+.pri{background:var(--acc);color:#10201c;border-color:var(--acc);font-weight:600}
+.ammo{background:var(--panel);border:1px solid var(--gold);border-radius:6px;padding:8px;margin-top:8px}
+.ammo .row button{flex:1}
 @media (prefers-reduced-motion:no-preference){button{transition:border-color .12s,background .12s}}
 </style>
 </head>
@@ -141,7 +145,7 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
   <div class="stats">
     <div class="stat"><span>熟練加值</span><b id="prof" style="font-size:16px"></b></div>
     <div class="stat"><span>AC</span><input data-k="ac" type="number" aria-label="護甲等級"></div>
-    <div class="stat"><span>先攻</span><button id="init"></button></div>
+    <div class="stat"><span>先攻</span><button id="init"></button><input data-k="initMod" type="number" class="mini" placeholder="額外" title="額外先攻加值（例如警覺專長）" aria-label="額外先攻加值"></div>
     <div class="stat"><span>速度</span><input data-k="speed" type="number" aria-label="速度"></div>
     <div class="stat"><span>被動察覺</span><b id="pp" style="font-size:16px"></b></div>
   </div>
@@ -225,6 +229,7 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
   <ul class="list" id="atk"></ul>
   <div class="atkf" style="margin-top:6px"><input id="atkN" placeholder="長劍" aria-label="攻擊名稱"><input id="atkB" placeholder="+5" aria-label="命中加值"><input id="atkD" placeholder="1d8+3" aria-label="傷害"></div>
   <button id="atkAdd" style="width:100%;margin-top:6px">新增攻擊</button>
+  <div id="ammoBox"></div>
 
   <h2>自由擲骰</h2>
   <div class="row" style="margin-top:0"><label style="width:auto">加值 <input id="fbonus" type="number" value="0" style="width:80px" aria-label="加值"></label></div>
@@ -243,8 +248,11 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
   <section class="panel" id="p-ini" role="tabpanel" hidden>
   <p class="wallet" id="iniRound"></p>
   <ul class="list" id="iniList" style="margin-top:8px"></ul>
-  <button id="iniRoll" style="width:100%;margin-top:8px">擲先攻（使用敏捷調整值）</button>
+  <div id="ammoBox2"></div>
+  <div class="row"><label style="width:auto">額外先攻加值 <input data-k="initMod" type="number" style="width:80px" aria-label="額外先攻加值"></label><span class="hint" style="margin:0">（敏捷調整值會自動加上）</span></div>
+  <button id="iniRoll" style="width:100%;margin-top:8px">擲先攻</button>
   <p class="hint">先攻結果會自動送給 GM，GM 的 DM 帷幕會出現你的先攻。輪到你時會跳出通知。</p>
+  <p class="hint" id="obrStatus">Owlbear 連線狀態：連線中…</p>
   </section>
 
   <footer id="foot">
@@ -268,12 +276,12 @@ const SKILLS = [
 ];
 const KEY = "dnd5e-sheet:v1";
 const CHANNEL = "dnd5e-sheet/roll";
-const NUM = new Set(["level","xp","hp","hpMax","temp","ac","speed"]);
+const NUM = new Set(["level","xp","initMod","hp","hpMax","temp","ac","speed"]);
 const PIP = ["○","●","◉"];
 const PIP_LABEL = ["未熟練","熟練","專精"];
 
 const KEY2 = "dnd5e-sheet:v2";
-const def = () => ({name:"",cls:"",level:1,ab:{str:10,dex:10,con:10,int:10,wis:10,cha:10},save:{},skill:{},hp:10,hpMax:10,temp:0,ac:10,speed:30,xp:0,atk:[],feat:[],sa:"",slots:{},spells:[],inv:[],coin:{cp:0,sp:0,ep:0,gp:0,pp:0}});
+const def = () => ({name:"",cls:"",level:1,ab:{str:10,dex:10,con:10,int:10,wis:10,cha:10},save:{},skill:{},hp:10,hpMax:10,temp:0,ac:10,speed:30,xp:0,initMod:0,spent:{},atk:[],feat:[],sa:"",slots:{},spells:[],inv:[],coin:{cp:0,sp:0,ep:0,gp:0,pp:0}});
 const norm = c => { const d = def(); return {...d, ...c, ab:{...d.ab, ...c.ab}, coin:{...d.coin, ...c.coin}}; };
 const uid = () => "c" + Math.random().toString(36).slice(2, 8);
 let DB = null;
@@ -328,8 +336,9 @@ function fill() {
 function refresh() {
   $("#prof").textContent = fmt(prof());
   updSpell();
-  const dex = mod(S.ab.dex);
-  $("#init").textContent = fmt(dex);
+  $("#init").textContent = fmt(initBonus());
+  $("#iniRoll").textContent = `擲先攻（${fmt(initBonus())}）`;
+  document.querySelectorAll('[data-k="initMod"]').forEach(el => { if (document.activeElement !== el) el.value = S.initMod || 0; });
   const per = SKILLS.find(s => s[0] === "perception");
   $("#pp").textContent = 10 + skillBonus(per[0], per[2]);
   ABIL.forEach(([k]) => {
@@ -406,7 +415,7 @@ document.addEventListener("click", e => {
   else if (d.savepip) { S.save[d.savepip] = !S.save[d.savepip]; persist(); }
   else if (d.pip) { S.skill[d.pip] = ((S.skill[d.pip] || 0) + 1) % 3; persist(); }
   else if (d.skill) { const s = SKILLS.find(x => x[0] === d.skill); rollD20(s[1], skillBonus(s[0], s[2])); }
-  else if (b.id === "init" || b.id === "iniRoll") { sendInit(rollD20("先攻", mod(S.ab.dex))); }
+  else if (b.id === "init" || b.id === "iniRoll") { sendInit(rollD20("先攻", initBonus())); }
   else if (d.die) {
     if (tray.length >= 50) $("#freeRes").textContent = "最多一次骰 50 顆。";
     else { tray.push(+d.die); renderTray(); }
@@ -458,10 +467,16 @@ function renderInv() {
     || '<li class="empty">背包是空的。</li>';
   $("#coins").innerHTML = COINS.map(([k, n]) =>
     `<label>${n}<input type="number" min="0" data-coin="${k}" value="${S.coin[k] || 0}" aria-label="${n}幣"></label>`).join("");
+  renderAtk();
 }
+const ammoOptions = cur => {
+  const names = [...new Set(S.inv.map(i => i.name))];
+  if (cur && !names.includes(cur)) names.push(cur);
+  return '<option value="">不消耗彈藥</option>' + names.map(n => `<option value="${esc(n)}"${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("");
+};
 function renderAtk() {
   $("#atk").innerHTML = S.atk.map((a, i) =>
-    `<li class="atk"><div class="atkf"><input data-af="name" data-ai="${i}" value="${esc(a.name)}" placeholder="攻擊" aria-label="攻擊名稱"><input data-af="bonus" data-ai="${i}" value="${esc(a.bonus)}" placeholder="+5" aria-label="命中加值"><input data-af="dmg" data-ai="${i}" value="${esc(a.dmg)}" placeholder="1d8+3" aria-label="傷害"></div><div class="atkb"><button data-hit="${i}">命中</button><button data-dmg="${i}">傷害</button><button data-crit="${i}">暴擊</button><button data-delatk="${i}" aria-label="刪除攻擊">×</button></div></li>`).join("")
+    `<li class="atk"><div class="atkf"><input data-af="name" data-ai="${i}" value="${esc(a.name)}" placeholder="攻擊" aria-label="攻擊名稱"><input data-af="bonus" data-ai="${i}" value="${esc(a.bonus)}" placeholder="+5" aria-label="命中加值"><input data-af="dmg" data-ai="${i}" value="${esc(a.dmg)}" placeholder="1d8+3" aria-label="傷害"></div><select data-af="ammo" data-ai="${i}" aria-label="消耗彈藥" style="width:100%;margin-top:4px">${ammoOptions(a.ammo)}</select><div class="atkb"><button data-hit="${i}">命中</button><button data-dmg="${i}">傷害</button><button data-crit="${i}">暴擊</button><button data-delatk="${i}" aria-label="刪除攻擊">×</button></div></li>`).join("")
     || '<li class="empty">還沒有攻擊。</li>';
 }
 // 解析 "1d8+3"、"2d6+1d4+5" 這類算式；暴擊時骰子數量加倍、固定加值不變
@@ -493,6 +508,35 @@ function statusOf() {
 function publishNow() { if (obr) obr.player.setMetadata({[STATUS_KEY]: statusOf()}).catch(() => {}); }
 function publishSoon() { clearTimeout(pubTimer); pubTimer = setTimeout(publishNow, 400); }
 function sendInit(total) { iniStamp = {cid: DB.cur, v: total, id: uid()}; publishNow(); }
+const initBonus = () => mod(S.ab.dex) + (S.initMod || 0);
+// 消耗彈藥：扣背包數量並記進「本場消耗」；回傳剩餘數量，沒有彈藥回傳 -1
+function useAmmo(name) {
+  const it = S.inv.find(i => i.name === name && i.qty > 0);
+  if (!it) return -1;
+  it.qty--;
+  S.spent[name] = (S.spent[name] || 0) + 1;
+  renderInv(); renderAmmo();
+  return it.qty;
+}
+function renderAmmo() {
+  const ents = Object.entries(S.spent || {}).filter(([, n]) => n > 0);
+  const html = ents.length
+    ? `<div class="ammo"><b>本場消耗的彈藥</b><ul class="list" style="margin-top:6px">`
+      + ents.map(([n, c]) => `<li><span class="nm">${esc(n)} ×${c}</span><span>可回收 ${Math.floor(c / 2)}</span></li>`).join("")
+      + `</ul><div class="row"><button class="pri" data-recover>回收一半</button><button data-spentclr>略過（不回收）</button></div></div>`
+    : "";
+  ["#ammoBox", "#ammoBox2"].forEach(s => { const el = $(s); if (el) el.innerHTML = html; });
+}
+function recoverAmmo() {
+  const ents = Object.entries(S.spent || {}).filter(([, n]) => n > 0);
+  if (!ents.length) return;
+  const got = [];
+  ents.forEach(([name, c]) => { const n = Math.floor(c / 2); if (n > 0) { addItem(name, n, ""); got.push(`${name} ×${n}`); } });
+  const used = ents.map(([n, c]) => `${n} ×${c}`).join("、");
+  S.spent = {};
+  renderAmmo();
+  emit({who: who(), text: got.length ? `戰鬥結束，回收彈藥：${got.join("、")}（本場共消耗 ${used}）` : `戰鬥結束，沒有可回收的彈藥（本場共消耗 ${used}）`, crit: ""});
+}
 function renderIni() {
   const I = initState, has = I.list && I.list.length;
   $("#iniRound").textContent = has ? `第 ${I.round || 1} 輪` : "目前沒有進行中的戰鬥。";
@@ -500,9 +544,11 @@ function renderIni() {
     `<li class="ir${c.id === I.turn ? " cur" : ""}${c.pid && c.pid === myId ? " me" : ""}"><b>${esc(c.init)}</b><span class="nm">${esc(c.name)}</span>${c.id === I.turn ? "<span>▶ 目前回合</span>" : ""}</li>`).join("");
 }
 function applyInit(v) {
-  const prev = initState.turn;
+  const prev = initState.turn, was = initState.list.length > 0;
   initState = v && Array.isArray(v.list) ? v : {list: []};
   renderIni();
+  if (was && !initState.list.length && Object.values(S.spent || {}).some(n => n > 0) && obr)
+    obr.notification.show("戰鬥結束！可以回收一半的彈藥，請到「擲骰」或「先攻」分頁。").catch(() => {});
   if (initState.turn && initState.turn !== prev) {
     const c = initState.list.find(x => x.id === initState.turn);
     if (c && c.pid && c.pid === myId && obr) obr.notification.show(`輪到你了：${c.name}`).catch(() => {});
@@ -568,6 +614,14 @@ function pay(cost) {
   S.coin = c;
   return true;
 }
+// 依武器種類找出預設彈藥：弓→箭、吹箭筒→吹箭（商店沒有的彈藥請自行在背包新增並於攻擊裡選擇）
+function ammoFor(it) {
+  if (!/彈藥/.test(it.note || "")) return "";
+  const en = (it.en || "").toLowerCase();
+  const key = /crossbow|sling/.test(en) ? "" : /blowgun/.test(en) ? "needle" : /bow/.test(en) ? "arrow" : "";
+  const a = key && ITEMS.find(x => x.grp === "彈藥" && x.en.toLowerCase().includes(key));
+  return a ? a.cn : "";
+}
 const noteOf = it => [it.stat, it.note].filter(Boolean).join("｜");
 function addItem(name, qty, note) {
   const ex = S.inv.find(i => i.name === name);
@@ -619,16 +673,17 @@ function clean(raw) {
   const arr = v => Array.isArray(v) ? v : [];
   ["name", "cls", "sa"].forEach(k => c[k] = str(c[k]));
   if (!["str","dex","con","int","wis","cha"].includes(c.sa)) c.sa = "";
-  ["level","xp","hp","hpMax","temp","ac","speed"].forEach(k => c[k] = num(c[k], d[k]));
+  ["level","xp","initMod","hp","hpMax","temp","ac","speed"].forEach(k => c[k] = num(c[k], d[k]));
   c.level = Math.min(20, Math.max(1, c.level));
   Object.keys(d.ab).forEach(k => c.ab[k] = num(c.ab[k], 10));
   Object.keys(d.coin).forEach(k => c.coin[k] = Math.max(0, num(c.coin[k])));
-  c.save = obj(c.save); c.skill = obj(c.skill); c.slots = obj(c.slots);
+  c.save = obj(c.save); c.skill = obj(c.skill); c.slots = obj(c.slots); c.spent = obj(c.spent);
+  Object.keys(c.spent).forEach(k => c.spent[k] = Math.max(0, Math.floor(num(c.spent[k]))));
   Object.keys(c.skill).forEach(k => c.skill[k] = Math.min(2, Math.max(0, num(c.skill[k]))));
   Object.keys(c.slots).forEach(l => { const s = obj(c.slots[l]); c.slots[l] = {max: Math.min(9, Math.max(0, num(s.max))), used: Math.max(0, num(s.used))}; });
   c.spells = arr(c.spells).map(s => ({name: str(s?.name), lv: Math.min(9, Math.max(0, num(s?.lv))), prep: !!s?.prep, fx: str(s?.fx)}));
   c.inv = arr(c.inv).map(i => ({name: str(i?.name), qty: Math.max(0, num(i?.qty)), eq: !!i?.eq, note: str(i?.note)}));
-  c.atk = arr(c.atk).map(a => ({name: str(a?.name), bonus: str(a?.bonus), dmg: str(a?.dmg)}));
+  c.atk = arr(c.atk).map(a => ({name: str(a?.name), bonus: str(a?.bonus), dmg: str(a?.dmg), ammo: str(a?.ammo)}));
   c.feat = arr(c.feat).map(f => ({name: str(f?.name), src: str(f?.src), fx: str(f?.fx)}));
   return c;
 }
@@ -666,7 +721,7 @@ function renderFeat() {
     `<li class="ft"><div class="ftf"><input data-ff="name" data-fi="${i}" value="${esc(f.name)}" placeholder="能力名稱" aria-label="能力名稱"><input data-ff="src" data-fi="${i}" value="${esc(f.src)}" placeholder="能力來源" aria-label="能力來源"><button data-delft="${i}" aria-label="刪除能力">×</button></div><textarea data-ff="fx" data-fi="${i}" rows="3" placeholder="能力效果" aria-label="能力效果">${esc(f.fx)}</textarea></li>`).join("")
     || '<li class="empty">還沒有能力。</li>';
 }
-function renderLists() { renderChars(); renderSlots(); renderSpells(); renderInv(); renderAtk(); renderFeat(); }
+function renderLists() { renderChars(); renderSlots(); renderSpells(); renderInv(); renderAtk(); renderFeat(); renderAmmo(); }
 
 document.addEventListener("input", e => {
   const t = e.target, d = t.dataset;
@@ -705,8 +760,10 @@ document.addEventListener("click", e => {
     renderPips(d.slot);
   } else if (d.tab) { showTab(d.tab); return; }
   else if (d.hit) {
-    const a = S.atk[+d.hit];
-    rollD20(`${a.name || "攻擊"} 命中`, parseInt(String(a.bonus).replace(/\s/g, ""), 10) || 0);
+    const a = S.atk[+d.hit], nm = a.name || "攻擊";
+    const left = a.ammo ? useAmmo(a.ammo) : null;
+    if (left === -1) addLog({who: who(), text: `${nm}：背包裡沒有「${a.ammo}」了，無法攻擊`, crit: "fumble"});
+    else rollD20(`${nm} 命中${left === null ? "" : `（消耗 ${a.ammo} 1，剩 ${left}）`}`, parseInt(String(a.bonus).replace(/\s/g, ""), 10) || 0);
   }
   else if (d.dmg || d.crit) {
     const c = !!d.crit, a = S.atk[+(c ? d.crit : d.dmg)], r = rollExpr(a.dmg, c);
@@ -714,6 +771,8 @@ document.addEventListener("click", e => {
     else emit({who: who(), text: `${a.name || "攻擊"} ${c ? "暴擊傷害" : "傷害"}：${r.text} = ${r.total}`, crit: c ? "crit" : ""});
   }
   else if (d.delatk) { S.atk.splice(+d.delatk, 1); renderAtk(); }
+  else if (d.recover !== undefined) recoverAmmo();
+  else if (d.spentclr !== undefined) { S.spent = {}; renderAmmo(); }
   else if (d.delft) { S.feat.splice(+d.delft, 1); renderFeat(); }
   else if (b.id === "xOne") { $("#xfer").value = encodeChars([S]); xmsg(`已產生「${S.name || "未命名角色"}」的匯出文字，請按「複製」。`); }
   else if (b.id === "xAll") { persist(); $("#xfer").value = encodeChars(Object.values(DB.chars)); xmsg(`已產生全部 ${Object.keys(DB.chars).length} 個角色的匯出文字，請按「複製」。`); }
@@ -737,7 +796,11 @@ document.addEventListener("click", e => {
       }
     }
   }
-  else if (d.toatk) { const it = ITEMS[+d.toatk]; S.atk.push({name: it.cn, bonus: "", dmg: it.stat}); renderAtk(); shopMsg(`已加入攻擊清單：${it.cn}，請到「擲骰」頁填入命中加值。`); }
+  else if (d.toatk) {
+    const it = ITEMS[+d.toatk], am = ammoFor(it);
+    S.atk.push({name: it.cn, bonus: "", dmg: it.stat, ammo: am}); renderAtk();
+    shopMsg(`已加入攻擊清單：${it.cn}${am ? `（每次命中自動消耗「${am}」）` : ""}，請到「擲骰」頁填入命中加值。`);
+  }
   else if (b.id === "ftAdd") {
     const n = $("#ftName").value.trim(), s = $("#ftSrc").value.trim(), x = $("#ftFx").value.trim();
     if (!n && !x) return;
@@ -811,26 +874,45 @@ fill();
 refresh();
 
 /* ---------- Owlbear Rodeo connection (optional; sheet works without it) ---------- */
+const SDK_URLS = ["https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm", "https://esm.sh/@owlbear-rodeo/sdk@3.1.0"];
+// 不同 CDN 包裝 SDK 的方式不一樣（default 可能多包一層），所以逐一檢查哪個物件真的有 onReady
+async function loadObr() {
+  const errs = [];
+  for (const url of SDK_URLS) {
+    try {
+      const m = await import(url);
+      const o = [m.default, m.default && m.default.default, m.OBR, m].find(x => x && typeof x.onReady === "function");
+      if (o) return o;
+      errs.push(`${new URL(url).host}：載入了但找不到 SDK`);
+    } catch (e) { errs.push(`${new URL(url).host}：${e && e.message || e}`); }
+  }
+  throw new Error(errs.join("；"));
+}
+const obrStatus = t => { const el = $("#obrStatus"); if (el) el.textContent = "Owlbear 連線狀態：" + t; };
 try {
-  const mod2 = await import("https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm");
-  const OBR = mod2.default;
-  if (OBR.isAvailable) {
+  const OBR = await loadObr();
+  if (!OBR.isAvailable) obrStatus("目前不在 Owlbear 裡（單機模式），不會同步。");
+  else {
     OBR.onReady(async () => {
       obr = OBR;
-      try { playerName = await OBR.player.getName(); } catch {}
-      try { myId = OBR.player.id || await OBR.player.getId(); } catch {}
-      publishNow();
-      try { applyInit((await OBR.room.getMetadata())[INIT_KEY]); } catch {}
-      OBR.room.onMetadataChange(m => applyInit(m[INIT_KEY]));
       OBR.broadcast.onMessage(CHANNEL, ev => {
         const d = ev.data || {};
         addLog(d);
         OBR.notification.show(`${d.who} ${d.text}`).catch(() => {});
       });
+      try { playerName = await OBR.player.getName(); } catch {}
+      try { myId = OBR.player.id || await OBR.player.getId(); } catch {}
+      try {
+        publishNow();
+        applyInit((await OBR.room.getMetadata())[INIT_KEY]);
+        OBR.room.onMetadataChange(m => applyInit(m[INIT_KEY]));
+        obrStatus("已連線，角色資料與擲骰會同步。");
+      } catch (err) { obrStatus("已連線，但同步初始化失敗：" + (err && err.message || err)); console.warn(err); }
     });
   }
 } catch (err) {
-  console.warn("Owlbear SDK 載入失敗，角色卡仍可單機使用：", err);
+  obrStatus("SDK 載入失敗，角色卡只能單機使用。原因：" + (err && err.message || err));
+  console.warn(err);
 }
 </script>
 </body>
