@@ -64,6 +64,8 @@ details button{margin-top:6px}
 .skr{display:flex;justify-content:space-between}
 .ln{padding:4px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .ln small{display:block;color:var(--dim);font-size:12px}
+select{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%;min-width:0;color:inherit;font:inherit}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
@@ -72,6 +74,7 @@ details button{margin-top:6px}
     <button role="tab" data-tab="init" aria-selected="true">先攻</button>
     <button role="tab" data-tab="party" aria-selected="false">隊伍</button>
     <button role="tab" data-tab="dice" aria-selected="false">暗骰</button>
+    <button role="tab" data-tab="loot" aria-selected="false">戰利品</button>
     <button role="tab" data-tab="notes" aria-selected="false">筆記</button>
   </nav>
 
@@ -120,6 +123,27 @@ details button{margin-top:6px}
     <ol id="sLog"></ol>
   </section>
 
+  <section class="panel" id="p-loot" role="tabpanel" hidden>
+    <h2 style="margin-top:0">準備戰利品</h2>
+    <div class="row">
+      <label>物品名稱<input id="lName" placeholder="例如：長劍"></label>
+      <label style="max-width:80px">數量<input id="lQty" type="number" min="1" value="1"></label>
+    </div>
+    <div class="row">
+      <label>種類<select id="lCat"><option>武器</option><option>護甲</option><option>冒險裝備</option><option>法器</option><option>藥水</option><option>彈藥</option><option>金錢</option><option>其他</option></select></label>
+      <label>備註（選填）<input id="lNote" placeholder="例如：1d8 揮砍、+1 魔法"></label>
+    </div>
+    <div class="row" id="lCoinRow" hidden>
+      <label>幣別（數量就是幣的數目）<select id="lCoin"><option value="gp">金幣 (GP)</option><option value="sp">銀幣 (SP)</option><option value="cp">銅幣 (CP)</option><option value="ep">銀金幣 (EP)</option><option value="pp">白金幣 (PP)</option></select></label>
+    </div>
+    <button id="lAdd" style="width:100%;margin-top:8px">加入清單</button>
+    <div id="lDraft"></div>
+    <button id="lSend" class="pri" style="width:100%;margin-top:8px">發送給玩家</button>
+    <h2>發送中的戰利品</h2>
+    <div id="lLive"></div>
+    <button id="lRecall" style="width:100%;margin-top:8px">收回剩餘戰利品</button>
+  </section>
+
   <section class="panel" id="p-notes" role="tabpanel" hidden>
     <button id="nAdd" class="pri" style="width:100%">新增筆記</button>
     <div id="nlist"></div>
@@ -142,12 +166,12 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;
 const uid = () => Math.random().toString(36).slice(2, 8);
 const rnd = n => 1 + Math.floor(Math.random() * n);
 
-const NS = "com.pekotea.dnd5e", STATUS_KEY = NS + "/status", INIT_KEY = NS + "/initiative", SHEET_KEY = NS + "/sheet";
+const NS = "com.pekotea.dnd5e", STATUS_KEY = NS + "/status", INIT_KEY = NS + "/initiative", SHEET_KEY = NS + "/sheet", LOOT_KEY = NS + "/loot", LOOTREQ_KEY = NS + "/lootreq";
 let obr = null, isGM = true, pubTimer = 0, lastPub = "", viewPid = null, viewSeq = 0;
-let D = {notes: [], init: {list: [], turn: null, round: 1}, seen: {}};
+let D = {notes: [], init: {list: [], turn: null, round: 1}, seen: {}, lootDraft: [], loot: null};
 try {
   const o = JSON.parse(localStorage.getItem(KEY));
-  if (o) D = {notes: Array.isArray(o.notes) ? o.notes : [], init: {...D.init, ...(o.init || {})}, seen: o.seen || {}};
+  if (o) D = {notes: Array.isArray(o.notes) ? o.notes : [], init: {...D.init, ...(o.init || {})}, seen: o.seen || {}, lootDraft: Array.isArray(o.lootDraft) ? o.lootDraft : [], loot: o.loot || null};
 } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(D)); } catch {} };
 
@@ -262,6 +286,57 @@ function renderParty() {
     </div>`;
   }).join("") || '<p class="hint">還沒有收到玩家的資料。請玩家打開一次角色卡（之後會自動同步）。</p>';
 }
+/* ---------- loot ---------- */
+function sendLoot() {
+  const items = D.lootDraft.filter(x => x.name.trim() && x.qty > 0).slice(0, 40)
+    .map(x => ({id: uid(), name: x.name.trim(), cat: x.cat, coin: x.coin || "", note: x.note || "", qty: x.qty, left: x.qty}));
+  if (!items.length) return false;
+  D.loot = {id: uid(), items, g: {}};
+  D.lootDraft = [];
+  publishLoot();
+  return true;
+}
+// 玩家的領取請求會放在他們的玩家資料裡；由 GM 這邊依序確認，剩餘數量以這裡為準
+function processLoot() {
+  const L = D.loot;
+  if (!L || !L.id) return false;
+  let changed = false;
+  party.forEach(p => {
+    const lr = p.metadata && p.metadata[LOOTREQ_KEY];
+    if (!lr || lr.pool !== L.id || !Array.isArray(lr.reqs)) return;
+    const st = p.metadata[STATUS_KEY];
+    lr.reqs.forEach(r => {
+      if (!r || L.g[r.id]) return;
+      const it = L.items.find(x => x.id === r.item);
+      const q = it ? Math.max(0, Math.min(Math.floor(Number(r.qty)) || 0, it.left)) : 0;
+      if (it) it.left -= q;
+      L.g[r.id] = {i: r.item, q, w: (st && st.name) || p.name};
+      changed = true;
+    });
+  });
+  return changed;
+}
+function publishLoot() {
+  if (!obr || !isGM) return;
+  obr.room.setMetadata({[LOOT_KEY]: D.loot || {id: "", items: [], g: {}}}).catch(() => {});
+}
+function renderLoot() {
+  $("#lDraft").innerHTML = D.lootDraft.map(x => `
+    <div class="ln" data-lid="${x.id}"><div class="row" style="margin:0">
+      <input data-lf="name" value="${esc(x.name)}" aria-label="物品名稱">
+      <input data-lf="qty" type="number" min="0" value="${x.qty}" style="max-width:72px" aria-label="數量">
+      <button data-ldel style="flex:none" aria-label="刪除">×</button></div>
+      <small>${esc(x.cat)}${x.coin ? "・" + x.coin.toUpperCase() : ""}${x.note ? "｜" + esc(x.note) : ""}</small></div>`).join("") || '<p class="hint">清單是空的，請先加入物品。</p>';
+  const L = D.loot && D.loot.id ? D.loot : null;
+  const log = L ? Object.values(L.g).slice(-20).reverse().map(g => {
+    const it = L.items.find(x => x.id === g.i);
+    return `<div class="ln">${esc(g.w)}：${g.q > 0 ? "拿了" : "沒拿到"} ${esc(it ? it.name : "物品")}${g.q > 0 ? " ×" + g.q : ""}</div>`;
+  }).join("") : "";
+  $("#lLive").innerHTML = L
+    ? L.items.map(it => `<div class="ln"><b>${esc(it.name)}</b> <span class="dim">${esc(it.cat)}${it.coin ? "・" + it.coin.toUpperCase() : ""}</span>　剩 <b style="color:var(--gold)">${it.left}</b> / ${it.qty}${it.note ? `<small>${esc(it.note)}</small>` : ""}</div>`).join("") + (log ? "<h2>領取紀錄</h2>" + log : "")
+    : '<p class="hint">目前沒有發送中的戰利品。</p>';
+}
+
 /* ---------- read-only view of a player's character sheet ---------- */
 const fs = n => Number(n) >= 0 ? `+${n}` : `${n}`;
 async function unpack(str) {
@@ -309,6 +384,7 @@ async function renderSheetView() {
 function onParty(players) {
   party = players || [];
   if (ingest()) save();
+  if (processLoot()) { save(); publishLoot(); renderLoot(); }
   renderParty(); renderInit();
 }
 
@@ -409,6 +485,21 @@ document.addEventListener("click", e => {
     $("#aName").value = ""; $("#aInit").value = ""; $("#aCount").value = 1;
     renderInit();
   }
+  else if (b.id === "lAdd") {
+    const cat = $("#lCat").value, coin = cat === "金錢" ? $("#lCoin").value : "";
+    const name = $("#lName").value.trim() || (coin ? $("#lCoin").selectedOptions[0].text.replace(/ \(.*\)/, "") : "");
+    if (!name) return;
+    D.lootDraft.push({id: uid(), name, qty: Math.min(99999, Math.max(1, parseInt($("#lQty").value, 10) || 1)), cat, coin, note: $("#lNote").value.trim()});
+    $("#lName").value = ""; $("#lNote").value = ""; $("#lQty").value = 1;
+    renderLoot();
+  }
+  else if (d.ldel !== undefined) { const id = b.closest("[data-lid]").dataset.lid; D.lootDraft = D.lootDraft.filter(x => x.id !== id); renderLoot(); }
+  else if (b.id === "lSend") {
+    const go = () => { if (!D.lootDraft.some(x => x.name.trim() && x.qty > 0)) return; sendLoot(); renderLoot(); save(); };
+    if (D.loot && D.loot.items.some(x => x.left > 0)) { confirmTwice(b, "發送給玩家", go); return; }
+    go();
+  }
+  else if (b.id === "lRecall") { confirmTwice(b, "收回剩餘戰利品", () => { D.loot = null; publishLoot(); renderLoot(); save(); }); return; }
   else if (li && d.vis !== undefined) { const c = D.init.list.find(x => x.id === li.dataset.id); c.vis = c.vis === false; renderInit(); }
   else if (li && d.del !== undefined) { removeCombatant(li.dataset.id); renderInit(); }
   else if (li && (d.dmg !== undefined || d.heal !== undefined)) {
@@ -439,6 +530,10 @@ document.addEventListener("input", e => {
   if (li && (d.f === "name" || d.f === "note")) {
     D.init.list.find(c => c.id === li.dataset.id)[d.f] = t.value; save();
     if (d.f === "name") publishSoon();
+  } else if (d.lf) {
+    const it = D.lootDraft.find(x => x.id === t.closest("[data-lid]").dataset.lid);
+    it[d.lf] = d.lf === "qty" ? Math.max(0, parseInt(t.value, 10) || 0) : t.value;
+    save();
   } else if (d.nf) {
     const det = t.closest("details"), n = D.notes.find(x => x.id === det.dataset.id);
     n[d.nf] = t.value;
@@ -449,6 +544,7 @@ document.addEventListener("input", e => {
 // 先攻數值改變後重新排序
 document.addEventListener("change", e => {
   const t = e.target, li = t.closest(".cb");
+  if (t.id === "lCat") $("#lCoinRow").hidden = t.value !== "金錢";
   if (li && t.dataset.f === "init") {
     D.init.list.find(c => c.id === li.dataset.id).init = parseInt(t.value, 10) || 0;
     renderInit(); save();
@@ -456,9 +552,10 @@ document.addEventListener("change", e => {
 });
 document.addEventListener("keydown", e => {
   if (e.key === "Enter" && ["aName", "aCount", "aInit", "aMod", "aHp", "aAc"].includes(e.target.id)) $("#aAdd").click();
+  if (e.key === "Enter" && ["lName", "lQty", "lNote"].includes(e.target.id)) $("#lAdd").click();
 });
 
-renderInit(); renderTray(); renderNotes(); renderParty();
+renderInit(); renderTray(); renderNotes(); renderParty(); renderLoot();
 
 /* ---------- Owlbear connection (initiative sync + party overview) ---------- */
 const SDK_URLS = ["https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm", "https://esm.sh/@owlbear-rodeo/sdk@3.1.0"];
@@ -484,8 +581,10 @@ const setSync = t => { $("#syncMsg").textContent = t; };
       obr = OBR;
       try { isGM = (await OBR.player.getRole()) === "GM"; } catch {}
       setSync(isGM ? "已連線。玩家的角色資料會自動出現在這裡；先攻表也會同步給玩家。" : "你不是 GM，先攻表不會同步給玩家。");
+      try { const rm = await OBR.room.getMetadata(); if (!D.loot && rm[LOOT_KEY] && rm[LOOT_KEY].id) { D.loot = rm[LOOT_KEY]; save(); renderLoot(); } } catch {}
       try { onParty(await OBR.party.getPlayers()); } catch (err) { setSync("已連線，但讀取隊伍失敗：" + (err && err.message || err)); }
       OBR.party.onChange(onParty);
+      if (isGM) publishLoot();
       lastPub = ""; publishSoon();
     });
   } catch (err) { setSync("Owlbear SDK 載入失敗，同步功能停用（其他功能仍可使用）。原因：" + (err && err.message || err)); }

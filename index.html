@@ -112,6 +112,7 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
 .pri{background:var(--acc);color:#10201c;border-color:var(--acc);font-weight:600}
 .ammo{background:var(--panel);border:1px solid var(--gold);border-radius:6px;padding:8px;margin-top:8px}
 .ammo .row button{flex:1}
+#tabs button{font-size:13px;padding:8px 2px}
 @media (prefers-reduced-motion:no-preference){button{transition:border-color .12s,background .12s}}
 </style>
 </head>
@@ -125,6 +126,7 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
     <button role="tab" data-tab="shop" aria-selected="false">商店</button>
     <button role="tab" data-tab="dice" aria-selected="false">擲骰</button>
     <button role="tab" data-tab="ini" aria-selected="false">先攻</button>
+    <button role="tab" data-tab="loot" aria-selected="false">戰利品</button>
   </nav>
 
   <section class="panel" id="p-sheet" role="tabpanel">
@@ -257,6 +259,12 @@ textarea{display:block;width:100%;margin-top:6px;min-height:44px;background:var(
   <p class="hint" id="obrStatus">Owlbear 連線狀態：連線中…</p>
   </section>
 
+  <section class="panel" id="p-loot" role="tabpanel" hidden>
+  <p class="hint" id="lootHint" style="margin-top:0"></p>
+  <p class="hint" id="lootMsg" role="status"></p>
+  <div id="lootList" style="margin-top:8px"></div>
+  </section>
+
   <footer id="foot">
     <div class="mode" role="group" aria-label="擲骰模式">
       <button data-mode="normal">一般</button>
@@ -283,7 +291,7 @@ const PIP = ["○","●","◉"];
 const PIP_LABEL = ["未熟練","熟練","專精"];
 
 const KEY2 = "dnd5e-sheet:v2";
-const def = () => ({name:"",cls:"",level:1,ab:{str:10,dex:10,con:10,int:10,wis:10,cha:10},save:{},skill:{},hp:10,hpMax:10,temp:0,ac:10,speed:30,xp:0,initMod:0,race:"",bg:"",spent:{},atk:[],feat:[],sa:"",slots:{},spells:[],inv:[],coin:{cp:0,sp:0,ep:0,gp:0,pp:0}});
+const def = () => ({name:"",cls:"",level:1,ab:{str:10,dex:10,con:10,int:10,wis:10,cha:10},save:{},skill:{},hp:10,hpMax:10,temp:0,ac:10,speed:30,xp:0,initMod:0,race:"",bg:"",loot:{pool:"",reqs:[]},spent:{},atk:[],feat:[],sa:"",slots:{},spells:[],inv:[],coin:{cp:0,sp:0,ep:0,gp:0,pp:0}});
 const norm = c => { const d = def(); return {...d, ...c, ab:{...d.ab, ...c.ab}, coin:{...d.coin, ...c.coin}}; };
 const uid = () => "c" + Math.random().toString(36).slice(2, 8);
 let DB = null;
@@ -333,6 +341,7 @@ function fill() {
   document.querySelectorAll("[data-k]").forEach(el => el.value = S[el.dataset.k]);
   document.querySelectorAll("[data-ab]").forEach(el => el.value = S.ab[el.dataset.ab]);
   renderLists();
+  applyLoot(loot);
 }
 
 function refresh() {
@@ -501,7 +510,8 @@ function rollExpr(expr, crit) {
 /* ---------- sync with the DM screen ---------- */
 const NS = "com.pekotea.dnd5e", STATUS_KEY = NS + "/status", INIT_KEY = NS + "/initiative";
 let iniStamp = null, pubTimer = 0, shTimer = 0, initState = {list: []}, myId = "";
-const SHEET_KEY = NS + "/sheet", SHEET_LIMIT = 7000;
+const SHEET_KEY = NS + "/sheet", SHEET_LIMIT = 7000, LOOT_KEY = NS + "/loot", LOOTREQ_KEY = NS + "/lootreq";
+let loot = null;
 function statusOf() {
   const sl = {};
   for (let l = 1; l <= 9; l++) { const s = S.slots[l]; if (s && s.max) sl[l] = [s.max - s.used, s.max]; }
@@ -581,6 +591,46 @@ function recoverAmmo() {
   S.spent = {};
   renderAmmo();
   emit({who: who(), text: got.length ? `戰鬥結束，回收彈藥：${got.join("、")}（本場共消耗 ${used}）` : `戰鬥結束，沒有可回收的彈藥（本場共消耗 ${used}）`, crit: ""});
+}
+/* ---------- loot (GM publishes a pool, players request items, GM confirms) ---------- */
+const lootMsg = t => { const el = $("#lootMsg"); if (el) el.textContent = t; };
+function publishLootReq() {
+  if (!obr) return;
+  const reqs = (S.loot.reqs || []).filter(r => !r.done).map(r => ({id: r.id, item: r.item, qty: r.qty}));
+  obr.player.setMetadata({[LOOTREQ_KEY]: {pool: S.loot.pool, reqs}}).catch(() => {});
+}
+function renderLoot() {
+  const box = $("#lootList");
+  if (!box) return;
+  const L = loot && loot.id ? loot : null;
+  $("#lootHint").textContent = L ? "點「拿取」會送出請求，GM 確認後物品會自動放進你的背包。" : "目前沒有可領取的戰利品。";
+  box.innerHTML = L ? L.items.map(it => {
+    const pend = S.loot.pool === L.id && S.loot.reqs.some(r => !r.done && r.item === it.id);
+    const act = it.left <= 0 ? '<span class="hint" style="margin:0">已被領光</span>'
+      : pend ? '<span class="hint" style="margin:0">等待 GM 確認…（GM 需要開著 DM 帷幕）</span>'
+      : `<input type="number" min="1" max="${it.left}" value="1" aria-label="數量"><button data-lootget="${esc(it.id)}">拿取</button>`;
+    return `<div class="shopi"><div class="sh1"><span><b>${esc(it.name)}</b><small>${esc(it.cat)}${it.coin ? "・" + esc(it.coin).toUpperCase() : ""}</small></span><span class="price">剩 ${it.left} / ${it.qty}</span></div>`
+      + (it.note ? `<div class="sh3">${esc(it.note)}</div>` : "") + `<div class="sh4">${act}</div></div>`;
+  }).join("") : "";
+}
+function applyLoot(v) {
+  loot = v && v.id ? v : null;
+  if (loot) {
+    const isNew = S.loot.pool !== loot.id;
+    if (isNew) S.loot = {pool: loot.id, reqs: []};
+    let changed = false;
+    S.loot.reqs.forEach(r => {
+      const g = loot.g && loot.g[r.id];
+      if (r.done || !g) return;
+      r.done = true; changed = true;
+      const it = loot.items.find(x => x.id === r.item);
+      if (g.q > 0 && it) { if (it.cat === "金錢" && COIN_VAL[it.coin]) { S.coin[it.coin] = (S.coin[it.coin] || 0) + g.q; renderInv(); } else addItem(it.name, g.q, it.note || "", it.cat === "彈藥"); lootMsg(`已拿到 ${it.name} ×${g.q}`); emit({who: who(), text: `拿取戰利品：${it.name} ×${g.q}`, crit: ""}); }
+      else lootMsg(`${it ? it.name : "物品"} 已經被別人拿走了`);
+    });
+    if (isNew || changed) { persist(); publishLootReq(); }
+    if (isNew && obr) obr.notification.show("GM 發送了戰利品，請到「戰利品」分頁領取。").catch(() => {});
+  }
+  renderLoot();
 }
 function renderIni() {
   const I = initState, has = I.list && I.list.length;
@@ -722,7 +772,7 @@ function clean(raw) {
   c.level = Math.min(20, Math.max(1, c.level));
   Object.keys(d.ab).forEach(k => c.ab[k] = num(c.ab[k], 10));
   Object.keys(d.coin).forEach(k => c.coin[k] = Math.max(0, num(c.coin[k])));
-  c.save = obj(c.save); c.skill = obj(c.skill); c.slots = obj(c.slots); c.spent = obj(c.spent);
+  c.save = obj(c.save); c.skill = obj(c.skill); c.slots = obj(c.slots); c.spent = obj(c.spent); c.loot = {pool: "", reqs: []};
   Object.keys(c.spent).forEach(k => c.spent[k] = Math.max(0, Math.floor(num(c.spent[k]))));
   Object.keys(c.skill).forEach(k => c.skill[k] = Math.min(2, Math.max(0, num(c.skill[k]))));
   Object.keys(c.slots).forEach(l => { const s = obj(c.slots[l]); c.slots[l] = {max: Math.min(9, Math.max(0, num(s.max))), used: Math.max(0, num(s.used))}; });
@@ -816,6 +866,14 @@ document.addEventListener("click", e => {
     else emit({who: who(), text: `${a.name || "攻擊"} ${c ? "暴擊傷害" : "傷害"}：${r.text} = ${r.total}`, crit: c ? "crit" : ""});
   }
   else if (d.delatk) { S.atk.splice(+d.delatk, 1); renderAtk(); }
+  else if (d.lootget) {
+    const it = loot && loot.items.find(x => x.id === d.lootget);
+    const q = it ? Math.min(it.left, qtyOf(b)) : 0;
+    if (q < 1) return;
+    S.loot.reqs.push({id: uid(), item: it.id, qty: q, done: false});
+    publishLootReq(); renderLoot();
+    lootMsg(`已送出「${it.name} ×${q}」的領取請求，等待 GM 確認…`);
+  }
   else if (d.recover !== undefined) recoverAmmo();
   else if (d.spentclr !== undefined) { S.spent = {}; renderAmmo(); }
   else if (d.delft) { S.feat.splice(+d.delft, 1); renderFeat(); }
@@ -950,8 +1008,10 @@ try {
       try { myId = OBR.player.id || await OBR.player.getId(); } catch {}
       try {
         publishNow(); publishSheet();
-        applyInit((await OBR.room.getMetadata())[INIT_KEY]);
-        OBR.room.onMetadataChange(m => applyInit(m[INIT_KEY]));
+        publishLootReq();
+        const rm = await OBR.room.getMetadata();
+        applyInit(rm[INIT_KEY]); applyLoot(rm[LOOT_KEY]);
+        OBR.room.onMetadataChange(m => { applyInit(m[INIT_KEY]); applyLoot(m[LOOT_KEY]); });
         obrStatus("已連線，角色資料與擲骰會同步。");
       } catch (err) { obrStatus("已連線，但同步初始化失敗：" + (err && err.message || err)); console.warn(err); }
     });
