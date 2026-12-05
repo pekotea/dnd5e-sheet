@@ -388,7 +388,7 @@ function addLog(e) {
 
 function emit(e) {
   addLog(e);
-  if (obr) obr.broadcast.sendMessage(CHANNEL, e).catch(() => {});
+  if (obr) obr.broadcast.sendMessage(CHANNEL, {...e, id: uid()}).catch(() => {});
 }
 
 function rollD20(label, bonus) {
@@ -992,6 +992,12 @@ async function loadObr() {
   }
   throw new Error(errs.join("；"));
 }
+// 同一則擲骰訊息只跳一次通知（背景頁和彈出視窗都可能收到，用 id 去重）
+const ROLL_SEEN = "dnd5e-sheet:lastroll";
+function toastOnce(OBR, d) {
+  try { if (d.id) { if (localStorage.getItem(ROLL_SEEN) === d.id) return; localStorage.setItem(ROLL_SEEN, d.id); } } catch {}
+  OBR.notification.show(`${d.who} ${d.text}`).catch(() => {});
+}
 const obrStatus = t => { const el = $("#obrStatus"); if (el) el.textContent = "Owlbear 連線狀態：" + t; };
 try {
   const OBR = await loadObr();
@@ -1002,7 +1008,7 @@ try {
       OBR.broadcast.onMessage(CHANNEL, ev => {
         const d = ev.data || {};
         addLog(d);
-        OBR.notification.show(`${d.who} ${d.text}`).catch(() => {});
+        toastOnce(OBR, d);
       });
       try { playerName = await OBR.player.getName(); } catch {}
       try { myId = OBR.player.id || await OBR.player.getId(); } catch {}

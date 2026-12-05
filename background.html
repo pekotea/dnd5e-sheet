@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head><meta charset="utf-8"><title>5e 角色卡（背景）</title></head>
+<body>
+<script type="module">
+// 背景頁：不需要打開彈出視窗也能收到別人的擲骰，並以通知顯示
+const CHANNEL = "dnd5e-sheet/roll", SEEN = "dnd5e-sheet:lastroll";
+const SDK_URLS = ["https://cdn.jsdelivr.net/npm/@owlbear-rodeo/sdk@3.1.0/+esm", "https://esm.sh/@owlbear-rodeo/sdk@3.1.0"];
+async function loadObr() {
+  const errs = [];
+  for (const url of SDK_URLS) {
+    try {
+      const m = await import(url);
+      const o = [m.default, m.default && m.default.default, m.OBR, m].find(x => x && typeof x.onReady === "function");
+      if (o) return o;
+      errs.push(url + "：找不到 SDK");
+    } catch (e) { errs.push(url + "：" + (e && e.message || e)); }
+  }
+  throw new Error(errs.join("；"));
+}
+try {
+  const OBR = await loadObr();
+  if (OBR.isAvailable) {
+    OBR.onReady(() => {
+      OBR.broadcast.onMessage(CHANNEL, ev => {
+        const d = ev.data || {};
+        try { if (d.id) { if (localStorage.getItem(SEEN) === d.id) return; localStorage.setItem(SEEN, d.id); } } catch {}
+        OBR.notification.show(`${d.who} ${d.text}`).catch(() => {});
+      });
+    });
+  }
+} catch (err) { console.warn("背景頁載入 Owlbear SDK 失敗：", err); }
+</script>
+</body>
+</html>

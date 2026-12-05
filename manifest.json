@@ -1,6 +1,6 @@
 {
   "name": "5e 角色卡",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "manifest_version": 1,
   "action": {
     "title": "角色卡",
@@ -8,5 +8,6 @@
     "popover": "https://pekotea.github.io/dnd5e-sheet/index.html",
     "height": 640,
     "width": 400
-  }
+  },
+  "background_url": "https://pekotea.github.io/dnd5e-sheet/background.html"
 }
